@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finio Portfolio Planner</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--mute:#5f6672;--line:#dfe3e8;--accent:#1f5eff;--accent-ink:#fff;--ok:#0f7b4f;--okbg:#e4f5ec;--warn:#8a5a00;--warnbg:#fff4d6;--bad:#a4262c;--badbg:#fde7e8;--c1:#1f5eff;--c2:#d9480f}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--card:#171a21;--ink:#eceef2;--mute:#9aa1ad;--line:#2a2f3a;--accent:#6b97ff;--accent-ink:#0f1115;--ok:#55d19a;--okbg:#123326;--warn:#f0c15a;--warnbg:#3a2e10;--bad:#ff8a8f;--badbg:#401a1c;--c1:#6b97ff;--c2:#ff9a62}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 80px}
+p,li,.banner,.kv,pre,small{overflow-wrap:anywhere}
+h1{font-size:22px;margin:8px 0 2px} h2{font-size:17px;margin:0 0 10px} h3{font-size:14px;margin:16px 0 6px}
+.sub{color:var(--mute);margin:0 0 16px}
+section.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+label{display:block;font-size:13px;color:var(--mute)}
+label>span.req{color:var(--bad)}
+input,select{width:100%;margin-top:3px;padding:8px 9px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit}
+input[type=checkbox],input[type=radio]{width:auto;margin:0 6px 0 0}
+.inline{display:flex;align-items:center;gap:6px;color:var(--ink);font-size:14px;margin:6px 0}
+.err input,.err select{border-color:var(--bad)} .emsg{color:var(--bad);font-size:12px;margin-top:3px}
+button{font:inherit;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;cursor:pointer}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.6;cursor:wait}
+.row{border:1px dashed var(--line);border-radius:8px;padding:10px;margin:8px 0}
+.q{margin:10px 0} .q .opts{display:flex;gap:14px;flex-wrap:wrap;margin-top:4px}
+.banner{padding:10px 12px;border-radius:8px;margin:8px 0;font-size:14px}
+.banner.ok{background:var(--okbg);color:var(--ok)} .banner.warn{background:var(--warnbg);color:var(--warn)} .banner.bad{background:var(--badbg);color:var(--bad)}
+table{border-collapse:collapse;width:100%;margin:6px 0 10px;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top} th{color:var(--mute);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.tablewrap{overflow-x:auto}
+.kv{display:grid;grid-template-columns:1fr auto;gap:2px 16px;font-size:14px;max-width:520px}
+.kv div:nth-child(even){text-align:right;font-variant-numeric:tabular-nums}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600}
+.pill.ok{background:var(--okbg);color:var(--ok)} .pill.bad{background:var(--badbg);color:var(--bad)} .pill.warn{background:var(--warnbg);color:var(--warn)}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--mute)} .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+details{margin:8px 0} summary{cursor:pointer;color:var(--mute)}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+small{color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Mutual fund portfolio planner</h1>
+  <p class="sub">Enter your situation. The engine checks affordability first, then builds an explainable allocation. Estimates, not guarantees.</p>
+  <div id="policybanner"></div>
+
+  <form id="f" novalidate>
+    <section class="card"><h2>Access</h2>
+      <div class="grid"><label>API key<input id="apikey" type="password" autocomplete="off" placeholder="X-API-Key"></label></div>
+      <p><button type="button" id="example">Load example inputs</button> <small>Fills the form with a sample plan so you can try the engine.</small></p>
+    </section>
+
+    <section class="card"><h2>Capital and contributions</h2>
+      <div class="grid">
+        <label>Investable lump sum today (₹) <span class="req">*</span><input data-f="lump_sum" inputmode="decimal" placeholder="0 if none"></label>
+        <label>Recurring contribution (₹) <span class="req">*</span><input data-f="recurring.amount" inputmode="decimal" placeholder="0 if none"></label>
+        <label>Frequency<select data-f="recurring.frequency"><option value="">—</option><option>monthly</option><option>quarterly</option><option>yearly</option></select></label>
+        <label>Start date<input data-f="recurring.start_date" type="date"></label>
+      </div>
+    </section>
+
+    <section class="card"><h2>Monthly cash requirement</h2>
+      <div class="grid">
+        <label>Amount per month (₹, today's money) <span class="req">*</span><input data-f="monthly_need.amount" inputmode="decimal" placeholder="0 if none"></label>
+        <label>Start date<input data-f="monthly_need.start_date" type="date"></label>
+        <label>Duration (months)<input data-f="monthly_need.duration_months" inputmode="numeric"></label>
+        <label>Rises with inflation?<select data-f="monthly_need.inflation_linked"><option value="">—</option><option value="true">Yes</option><option value="false">No</option></select></label>
+        <label>Other income towards it (₹/month)<input data-f="monthly_need.other_income" inputmode="decimal" placeholder="0 if none"></label>
+      </div>
+    </section>
+
+    <section class="card"><h2>Future capital needs</h2>
+      <div class="inline"><input type="checkbox" id="goals_none"><label for="goals_none" style="color:inherit">I have no future goals</label></div>
+      <div data-f="goals" id="goals_err"></div>
+      <div id="goals"></div><button type="button" id="addgoal">+ Add goal</button>
+      <h3>Capital to preserve</h3>
+      <div class="inline"><input type="checkbox" id="pres_none"><label for="pres_none" style="color:inherit">No minimum capital to preserve</label></div>
+      <div data-f="preserve" id="pres_err"></div>
+      <div class="grid" id="pres">
+        <label>Amount (₹)<input data-f="preserve.amount" inputmode="decimal"></label>
+        <label>Date<input data-f="preserve.date" type="date"></label>
+        <label>Amount is in<select data-f="preserve.amount_basis"><option value="">—</option><option value="todays_money">today's money</option><option value="future_money">future money</option></select></label>
+      </div>
+    </section>
+
+    <section class="card"><h2>Suitability</h2>
+      <div class="grid">
+        <label>Age<input data-f="suitability.age" inputmode="numeric"></label>
+        <label>Investment horizon (years)<input data-f="suitability.horizon_years" inputmode="numeric"></label>
+        <label>Capacity to absorb losses<select data-f="suitability.loss_capacity"><option value="">—</option><option>low</option><option>medium</option><option>high</option></select></label>
+        <label>Income stability<select data-f="suitability.income_stability"><option value="">—</option><option>low</option><option>medium</option><option>high</option></select></label>
+        <label>Dependants<input data-f="suitability.dependants" inputmode="numeric" placeholder="0 if none"></label>
+        <label>Monthly liabilities (₹)<input data-f="suitability.liabilities_monthly" inputmode="decimal" placeholder="0 if none"></label>
+        <label>Emergency reserve to keep aside (₹)<input data-f="suitability.emergency_reserve" inputmode="decimal" placeholder="0 if none"></label>
+        <label>Near-term liquidity need (₹)<input data-f="suitability.near_term_liquidity" inputmode="decimal" placeholder="0 if none"></label>
+      </div>
+      <h3>Risk questionnaire <small id="qver"></small></h3><div id="qs"></div>
+    </section>
+
+    <section class="card"><h2>Existing investments and preferences</h2>
+      <div class="inline"><input type="checkbox" id="hold_none"><label for="hold_none" style="color:inherit">I have no existing investments</label></div>
+      <div data-f="holdings" id="hold_err"></div>
+      <div id="holds"></div><button type="button" id="addhold">+ Add holding</button>
+      <h3>Exclusions</h3>
+      <div class="inline"><input type="checkbox" id="ex_none"><label for="ex_none" style="color:inherit">No exclusions</label></div>
+      <div data-f="exclusions" id="ex_err"></div>
+      <div class="grid" id="ex">
+        <label>Excluded scheme codes / ISINs (comma separated)<input id="ex_schemes"></label>
+        <label>Excluded AMCs<input id="ex_amcs"></label>
+        <label>Excluded categories<input id="ex_cats"></label>
+      </div>
+    </section>
+
+    <section class="card"><h2>Tax, planning context and consent</h2>
+      <div class="grid">
+        <label>Residence <span class="req">*</span><input data-f="residence" placeholder="India"></label>
+        <label>Currency<select data-f="currency"><option value="INR">INR</option></select></label>
+        <label>Tax slab % (optional)<input data-f="tax_slab_pct" inputmode="decimal" placeholder="uses default if blank"></label>
+      </div>
+      <h3>Planning defaults — review before confirming</h3>
+      <div id="defaults"></div>
+      <div class="inline" data-f="defaults_confirmed_wrap"><input type="checkbox" id="confirm"><label for="confirm" style="color:inherit">I have reviewed and confirm these planning defaults</label></div>
+      <div id="confirm_err"></div>
+      <div class="inline"><input type="checkbox" id="consent"><label for="consent" style="color:inherit">I consent to this information being used to produce the recommendation</label></div>
+      <div id="consent_err"></div>
+    </section>
+
+    <div class="actions"><button class="primary" id="go" type="submit">Get recommendation</button></div>
+  </form>
+
+  <div id="result"></div>
+</main>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inr = x => '₹' + Number(x).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const pct = x => (Number(x) * 100).toFixed(2) + '%';
+const store = { get(k){ try { return sessionStorage.getItem(k) } catch { return null } }, set(k, v){ try { sessionStorage.setItem(k, v) } catch {} } };
+let QUESTIONS = [], lastId = null, devMode = false;
+
+// ---------- dynamic rows ----------
+function goalRow(g = {}) {
+  const d = document.createElement('div'); d.className = 'row';
+  d.innerHTML = `<div class="grid">
+    <label>Name<input data-g="name" value="${esc(g.name)}"></label>
+    <label>Target amount (₹)<input data-g="target_amount" inputmode="decimal" value="${esc(g.target_amount)}"></label>
+    <label>Target date<input data-g="target_date" type="date" value="${esc(g.target_date)}"></label>
+    <label>Priority<select data-g="priority"><option value="">—</option>${['high','medium','low'].map(v=>`<option ${g.priority===v?'selected':''}>${v}</option>`)}</select></label>
+    <label>Amount is in<select data-g="amount_basis"><option value="">—</option><option value="todays_money" ${g.amount_basis==='todays_money'?'selected':''}>today's money</option><option value="future_money" ${g.amount_basis==='future_money'?'selected':''}>future money</option></select></label>
+  </div><button type="button" class="rm">Remove</button>`;
+  d.querySelector('.rm').onclick = () => d.remove(); $('#goals').append(d);
+}
+function holdRow(h = {}) {
+  const d = document.createElement('div'); d.className = 'row';
+  d.innerHTML = `<div class="grid">
+    <label>AMFI scheme code<input data-h="amfi_code" value="${esc(h.amfi_code)}"></label>
+    <label>Current value (₹)<input data-h="value" inputmode="decimal" value="${esc(h.value)}"></label>
+    <label>Committed to goals (₹)<input data-h="committed_to_goals" inputmode="decimal" value="${esc(h.committed_to_goals ?? '0')}"></label>
+    <label>Locked?<select data-h="locked"><option value="false">No</option><option value="true" ${h.locked?'selected':''}>Yes</option></select></label>
+  </div><button type="button" class="rm">Remove</button>`;
+  d.querySelector('.rm').onclick = () => d.remove(); $('#holds').append(d);
+}
+$('#addgoal').onclick = () => goalRow(); $('#addhold').onclick = () => holdRow();
+
+// ---------- form <-> payload ----------
+const val = el => { const v = el.value.trim(); return v === '' ? null : v };
+function setPath(o, path, v) { const p = path.split('.'); let c = o; p.slice(0, -1).forEach(k => c = c[k] ??= {}); c[p.at(-1)] = v }
+function buildPayload() {
+  const o = {};
+  $$('[data-f]').forEach(el => { if (!el.dataset.f.includes('_wrap') && !['goals','preserve','holdings','exclusions'].includes(el.dataset.f) && 'value' in el && !el.dataset.f.startsWith('preserve.')) {
+    let v = val(el); if (v === 'true') v = true; if (v === 'false') v = false;
+    if (['suitability.age','suitability.horizon_years','suitability.dependants','monthly_need.duration_months'].includes(el.dataset.f) && v !== null) v = parseInt(v, 10);
+    setPath(o, el.dataset.f, v);
+  }});
+  o.consent = $('#consent').checked || null; o.defaults_confirmed = $('#confirm').checked || null;
+  o.suitability.risk_answers = {};
+  QUESTIONS.forEach(q => { const r = $(`input[name=${q.id}]:checked`); if (r) o.suitability.risk_answers[q.id] = +r.value });
+  if (!Object.keys(o.suitability.risk_answers).length) o.suitability.risk_answers = null;
+  // recurring: only send frequency/start when there is a contribution
+  if (o.recurring.amount !== null && Number(o.recurring.amount) === 0) { delete o.recurring.frequency; delete o.recurring.start_date }
+  if (o.monthly_need.amount !== null && Number(o.monthly_need.amount) === 0) ['start_date','duration_months','inflation_linked','other_income'].forEach(k => delete o.monthly_need[k]);
+  // goals / preserve / holdings / exclusions: explicit "none" vs list vs missing (null)
+  const rows = (sel, attr) => $$(sel + ' .row').map(r => { const x = {}; $$(`[data-${attr}]`, r).forEach(e => { let v = val(e); if (v === 'true') v = true; if (v === 'false') v = false; x[e.dataset[attr]] = v }); return x });
+  const goals = rows('#goals', 'g'); o.goals = $('#goals_none').checked ? 'none' : (goals.length ? goals : null);
+  const holds = rows('#holds', 'h'); o.holdings = $('#hold_none').checked ? 'none' : (holds.length ? holds : null);
+  if ($('#pres_none').checked) o.preserve = 'none';
+  else { const p = { amount: val($('[data-f="preserve.amount"]')), date: val($('[data-f="preserve.date"]')), amount_basis: val($('[data-f="preserve.amount_basis"]')) };
+         o.preserve = (p.amount || p.date || p.amount_basis) ? p : null }
+  const lst = id => ($(id).value || '').split(',').map(s => s.trim()).filter(Boolean);
+  if ($('#ex_none').checked) o.exclusions = 'none';
+  else { const e = { schemes: lst('#ex_schemes'), amcs: lst('#ex_amcs'), categories: lst('#ex_cats') };
+         o.exclusions = (e.schemes.length || e.amcs.length || e.categories.length) ? e : null }
+  if (o.tax_slab_pct === null) delete o.tax_slab_pct;
+  return o;
+}
+function toggleNone() {
+  $('#goals').style.opacity = $('#addgoal').disabled = $('#goals_none').checked; $('#goals').style.opacity = $('#goals_none').checked ? .4 : 1;
+  $('#pres').style.opacity = $('#pres_none').checked ? .4 : 1;
+  $('#holds').style.opacity = $('#hold_none').checked ? .4 : 1; $('#addhold').disabled = $('#hold_none').checked;
+  $('#ex').style.opacity = $('#ex_none').checked ? .4 : 1;
+}
+['goals_none','pres_none','hold_none','ex_none'].forEach(id => $('#' + id).addEventListener('change', toggleNone));
+
+// ---------- errors ----------
+function clearErrors() { $$('.err').forEach(e => e.classList.remove('err')); $$('.emsg').forEach(e => e.remove()) }
+function showErrors(errors) {
+  clearErrors(); const unmatched = [];
+  errors.forEach(e => {
+    let target = null, m;
+    if ((m = e.field.match(/^goals\.(\d+)\.(.+)$/))) target = $$('#goals .row')[+m[1]]?.querySelector(`[data-g="${m[2]}"]`);
+    else if ((m = e.field.match(/^holdings\.(\d+)\.(.+)$/))) target = $$('#holds .row')[+m[1]]?.querySelector(`[data-h="${m[2]}"]`);
+    else if ((m = e.field.match(/^suitability\.risk_answers\.(q\d+)$/))) target = $('#qs [data-q="' + m[1] + '"]');
+    else target = $(`[data-f="${CSS.escape(e.field)}"]`);
+    if (e.field === 'goals') target = $('#goals_err'); if (e.field === 'preserve') target = $('#pres_err');
+    if (e.field === 'holdings') target = $('#hold_err'); if (e.field === 'exclusions') target = $('#ex_err');
+    if (e.field === 'consent') target = $('#consent_err'); if (e.field === 'defaults_confirmed') target = $('#confirm_err');
+    if (!target) { unmatched.push(e); return }
+    const box = target.closest('label') || target; box.classList.add('err');
+    const msg = document.createElement('div'); msg.className = 'emsg'; msg.textContent = e.message; box.append(msg);
+  });
+  const first = $('.err'); if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  return unmatched;
+}
+
+// ---------- submit ----------
+$('#f').addEventListener('submit', async ev => {
+  ev.preventDefault(); clearErrors(); $('#result').innerHTML = '';
+  const key = $('#apikey').value.trim(); store.set('k', key);
+  const btn = $('#go'); btn.disabled = true; btn.textContent = 'Working…';
+  try {
+    const asof = new URLSearchParams(location.search).get('asof');   // honoured by the API outside prod only
+    const r = await fetch('/recommendations' + (asof ? '?asof=' + encodeURIComponent(asof) : ''), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-Key': key }, body: JSON.stringify(buildPayload()) });
+    if (r.status === 401) { $('#result').innerHTML = '<div class="banner bad">Missing or invalid API key.</div>'; return }
+    const j = await r.json();
+    if (!r.ok && !j.errors) { $('#result').innerHTML = `<div class="banner bad">${esc(j.detail || 'Request failed')}</div>`; return }
+    if (r.status === 422) { const un = showErrors(j.errors); render(j, un) } else render(j, []);
+    $('#result').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) { $('#result').innerHTML = `<div class="banner bad">Could not reach the API: ${esc(e.message)}</div>` }
+  finally { btn.disabled = false; btn.textContent = 'Get recommendation' }
+});
+
+// ---------- results ----------
+const STATUS = {
+  feasible: ['ok', 'Feasible — recommendation ready'], infeasible: ['bad', 'Not affordable as planned — no executable recommendation'],
+  no_solution: ['bad', 'No feasible portfolio under the constraints — no executable recommendation'],
+  blocked_data: ['bad', 'Blocked — fund data is stale or incomplete'], blocked_policy: ['bad', 'Blocked — policy not approved'],
+  invalid_input: ['warn', 'Please fix the highlighted inputs'], no_capital: ['warn', 'Nothing to invest']
+};
+function kv(o) { return `<div class="kv">${Object.entries(o).map(([k, v]) => `<div>${esc(k.replace(/_/g, ' '))}</div><div>${typeof v === 'string' && /^-?\d/.test(v) ? inr(v) : esc(v)}</div>`).join('')}</div>` }
+function chart(f) {
+  const series = ['base', 'adverse'].map(s => f[s].rows.map(r => Number(r.closing)));
+  const n = series[0].length, all = series.flat(), max = Math.max(...all, 1), min = Math.min(...all, 0);
+  const W = 640, H = 200, P = 8, x = i => P + i * (W - 2 * P) / Math.max(n - 1, 1), y = v => H - P - (v - min) / (max - min || 1) * (H - 2 * P);
+  const line = (s, c) => `<polyline fill="none" stroke="var(${c})" stroke-width="2" points="${s.map((v, i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ')}"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Projected closing balance by month, base and adverse scenarios">
+    <line x1="${P}" x2="${W - P}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>${line(series[0], '--c1')}${line(series[1], '--c2')}</svg>
+    <div class="legend"><span><i class="sw" style="background:var(--c1)"></i>Base</span><span><i class="sw" style="background:var(--c2)"></i>Adverse</span><span>Peak ${inr(max)} · ${n - 1} months</span></div>`;
+}
+function render(r, unmatched) {
+  const [cls, label] = STATUS[r.status] || ['warn', r.status]; let h = '';
+  h += `<section class="card"><div class="banner ${cls}"><b>${esc(label)}</b></div>`;
+  h += `<p><small>ID ${esc(r.recommendation_id)} · policy ${esc(r.policy.version)} (${esc(r.policy.status)}) · data ${esc(r.data.snapshot_asof)} · as of ${esc(r.asof)}</small></p>`;
+  (r.messages || []).forEach(m => h += `<div class="banner ${/DRAFT|fallback|Universe|diversification|NOT modelled|days old|unavailable/i.test(m) ? 'warn' : (cls === 'ok' ? 'ok' : 'bad')}">${esc(m)}</div>`);
+  unmatched.forEach(e => h += `<div class="banner warn"><b>${esc(e.field)}</b>: ${esc(e.message)}</div>`);
+  if (r.status === 'invalid_input') { $('#result').innerHTML = h + '</section>'; return }
+  h += `<p><small>${esc(r.disclaimer)}</small></p></section>`;
+  if (r.recommendation_id && ['feasible', 'infeasible', 'no_solution'].includes(r.status)) {
+    h += `<section class="card" id="aiExplain"><h2>In plain language</h2><p><small>Preparing summary…</small></p></section>`;
+    if (r.status === 'infeasible') h += `<section class="card" id="aiOptions"><h2>Ways to close the gap</h2><p><small>Checking options with the engine…</small></p></section>`;
+  }
+
+  if (r.profile) {
+    h += `<section class="card"><h2>Profile and capital</h2>${kv(r.profile.capital)}`;
+    const k = r.profile.risk; if (k) h += `<h3>Risk profile</h3><p><b>${esc(k.effective_name)}</b> (level ${k.effective_level}). Questionnaire level ${k.questionnaire_level} (score ${k.score})${k.bounded_by.length ? ', bounded by <b>' + esc(k.bounded_by.join(', ')) + '</b>' : ''}. Caps: ${esc(JSON.stringify(k.caps))}</p>`;
+    h += '</section>';
+  }
+  if (r.feasibility) {
+    const f = r.feasibility;
+    h += `<section class="card"><h2>Feasibility</h2><div class="tablewrap"><table><tr><th>Scenario</th><th class="n">Inflation</th><th class="n">Net return p.a.</th><th>Result</th><th class="n">Total shortfall</th><th class="n">Ending capital</th></tr>`;
+    ['base', 'adverse'].forEach(s => { const x = f[s]; h += `<tr><td>${s}</td><td class="n">${pct(x.inflation)}</td><td class="n">${pct(x.net_return)}</td><td><span class="pill ${x.feasible ? 'ok' : 'bad'}">${x.feasible ? 'feasible' : 'gap'}</span></td><td class="n">${inr(x.total_shortfall)}</td><td class="n">${inr(x.ending_capital)}</td></tr>` });
+    h += '</table></div>' + chart(f);
+    ['base', 'adverse'].forEach(s => f[s].shortfalls.slice(0, 8).forEach(x => h += `<div class="banner bad">${s}: ${esc(x.kind)} “${esc(x.name)}” on ${esc(x.date)} — short by ${inr(x.shortfall)}</div>`));
+    if (f.suggestions) {
+      const s = f.suggestions; h += '<h3>Possible changes to close the gap</h3><ul>';
+      if (s.extra_monthly_contribution) h += `<li>Add <b>${inr(s.extra_monthly_contribution)}</b> per month in contributions</li>`;
+      if (s.extra_lump_sum_today) h += `<li>Or add <b>${inr(s.extra_lump_sum_today)}</b> to the lump sum today</li>`;
+      if (s.max_sustainable_monthly_need_today) h += `<li>Or reduce the monthly cash requirement to <b>${inr(s.max_sustainable_monthly_need_today)}</b> (${s.max_sustainable_monthly_need_pct_of_requested}% of requested)</li>`;
+      if (s.note_spending) h += `<li>${esc(s.note_spending)}</li>`; if (s.timing) h += `<li>${esc(s.timing)}</li>`;
+      h += '</ul>';
+    }
+    h += `<details><summary>Monthly cash flows (base)</summary><div class="tablewrap"><table><tr><th>Month</th><th class="n">Opening</th><th class="n">Contribution</th><th class="n">Withdrawal</th><th class="n">Goals</th><th class="n">Growth</th><th class="n">Closing</th></tr>${f.base.rows.map(x => `<tr><td>${esc(x.date)}</td><td class="n">${inr(x.opening)}</td><td class="n">${inr(x.contribution)}</td><td class="n">${inr(x.withdrawal)}</td><td class="n">${inr(x.goal_payments)}</td><td class="n">${inr(x.growth)}</td><td class="n">${inr(x.closing)}</td></tr>`).join('')}</table></div></details></section>`;
+  }
+  if (r.allocation) {
+    const a = r.allocation;
+    h += `<section class="card"><h2>Recommended allocation</h2><div class="tablewrap"><table><tr><th>Category</th><th class="n">Weight</th><th class="n">Amount</th></tr>${a.categories.map(c => `<tr><td>${esc(c.label)}</td><td class="n">${pct(c.weight)}</td><td class="n">${inr(c.amount)}</td></tr>`).join('')}<tr><th>Total</th><th class="n">${pct(a.total_weight)}</th><th class="n">${inr(a.total_amount)}</th></tr></table></div>`;
+    h += `<h3>Schemes</h3><div class="tablewrap"><table><tr><th>Scheme</th><th class="n">Weight</th><th class="n">Amount</th><th class="n">ER %</th><th>Exit load</th><th>Purpose and rationale</th></tr>${a.schemes.map(s => `<tr><td>${esc(s.name)}<br><small>${esc(s.amc)} · ${esc(s.code)}</small></td><td class="n">${pct(s.weight)}</td><td class="n">${inr(s.amount)}</td><td class="n">${esc(s.expense_ratio_pct)}</td><td>${esc(s.exit_load)}</td><td>${esc(s.purpose)}<br><small>${esc(s.rationale)}</small></td></tr>`).join('')}</table></div></section>`;
+    const sc = r.schedules, L = r.liquidity;
+    h += `<section class="card"><h2>Schedules, liquidity and costs</h2>`;
+    if (sc.contribution) { const c = sc.contribution, nm = Object.fromEntries(a.schemes.map(s => [s.code, s.name]));
+      h += `<h3>Contribution schedule</h3><p>${inr(c.amount)} ${esc(c.frequency)} from ${esc(c.start_date)}</p><div class="tablewrap"><table>${Object.entries(c.split).map(([k, v]) => `<tr><td>${esc(nm[k])}</td><td class="n">${inr(v)}</td></tr>`).join('')}</table></div>` }
+    if (sc.withdrawal_swp_first_12_months.length) h += `<h3>Withdrawals / SWP — first 12 months (base)</h3><div class="tablewrap"><table><tr><th>Date</th><th class="n">Amount</th></tr>${sc.withdrawal_swp_first_12_months.map(w => `<tr><td>${esc(w.date)}</td><td class="n">${inr(w.amount)}</td></tr>`).join('')}</table></div>`;
+    h += `<h3>Liquidity reserve</h3><p>Held ${inr(L.reserve_held)} (required ${inr(L.reserve_required)} to cover ${L.covers_outflows_months} months of outflows). ${esc(L.replenishment_rule)}</p>`;
+    h += `<h3>Costs</h3><p>Weighted expense ratio ${esc(r.costs.weighted_expense_ratio_pct)}% · about ${inr(r.costs.estimated_annual_expense)} a year. ${esc(r.costs.exit_load_note)}</p>`;
+    h += `<h3>Review triggers</h3><ul>${r.review_triggers.map(t => `<li>${esc(t)}</li>`).join('')}</ul><h3>Rationale</h3><p>${esc(r.rationale)}</p></section>`;
+  }
+  if (r.assumptions) h += `<section class="card"><details><summary>Assumptions and data dates</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(JSON.stringify({ assumptions: r.assumptions, data: r.data }, null, 2))}</pre></details></section>`;
+  if (r.audit?.rejection_reason_counts) h += `<section class="card"><details><summary>Why schemes were excluded</summary>${kv(r.audit.rejection_reason_counts).replace(/₹/g, '')}</details></section>`;
+  if (r.recommendation_id && r.status !== 'invalid_input') { lastId = r.recommendation_id; h += `<div class="actions"><button id="openrep">Open report</button><button id="dlrep">Download report</button></div>` }
+  $('#result').innerHTML = h;
+  loadAI(r);
+  $('#openrep')?.addEventListener('click', () => report(false)); $('#dlrep')?.addEventListener('click', () => report(true));
+}
+// ---------- AI layer (explanations and verified options; never changes engine numbers) ----------
+let lastOptions = [];
+const CH = { extra_monthly_contribution: v => `save ${inr(v)} more each month`, extra_lump_sum: v => `add ${inr(v)} to the starting amount`,
+  reduce_monthly_need_pct: v => `cut the monthly cash requirement by ${v}%`, delay_goal_months: v => `move goal dates ${v} months later`,
+  reduce_goal_pct: v => `reduce goal amounts by ${v}%` };
+async function loadAI(r) {
+  if (!$('#aiExplain')) return;
+  const H = { 'X-API-Key': $('#apikey').value.trim() };
+  const post = p => fetch(`/recommendations/${r.recommendation_id}/${p}`, { method: 'POST', headers: H }).then(x => x.ok ? x.json() : Promise.reject());
+  post('explain').then(e => {
+    const badge = e.source === 'ai' ? `<span class="pill ok">Written by local AI (${esc(e.model)}) · numbers verified</span>` : `<span class="pill warn">Standard summary</span> <small>${esc(e.note || '')}</small>`;
+    $('#aiExplain').innerHTML = `<h2>In plain language</h2><p>${esc(e.summary)}</p>${e.key_points?.length ? '<ul>' + e.key_points.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : ''}${e.watch_outs?.length ? '<h3>Keep in mind</h3><ul>' + e.watch_outs.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : ''}<p>${badge}</p>`;
+  }).catch(() => $('#aiExplain')?.remove());
+  if ($('#aiOptions')) post('options').then(o => {
+    lastOptions = o.options;
+    $('#aiOptions').innerHTML = `<h2>Ways to close the gap</h2>` + (o.options.length ? o.options.map((x, i) => `<div class="row"><b>${esc(x.title)}</b> <span class="pill ok">verified feasible</span><br><small>${esc(x.rationale)}</small><ul>${Object.entries(x.changes).map(([k, v]) => `<li>${esc(CH[k] ? CH[k](v) : k)}</li>`).join('')}</ul><small>Ending capital — base ${inr(x.verified.base_ending_capital)}, adverse ${inr(x.verified.adverse_ending_capital)}</small><div class="actions"><button type="button" data-apply="${i}">Apply to form</button></div></div>`).join('')
+      : '<p>No verified option found with the allowed changes. Try a larger change or a later goal date.</p>') + `<p><small>${esc(o.note || '')}${o.source === 'ai' ? ` Suggestions drafted by local AI (${esc(o.model)}).` : ''}</small></p>`;
+    $$('[data-apply]').forEach(b => b.onclick = () => applyOption(lastOptions[+b.dataset.apply].changes));
+  }).catch(() => $('#aiOptions')?.remove());
+}
+function applyOption(ch) {
+  const num = el => parseFloat(el.value || '0') || 0, F = p => $(`[data-f="${p}"]`);
+  if (ch.extra_lump_sum) F('lump_sum').value = num(F('lump_sum')) + ch.extra_lump_sum;
+  if (ch.extra_monthly_contribution) {
+    const a = F('recurring.amount'); if (!num(a)) { F('recurring.frequency').value = 'monthly'; F('recurring.start_date').value = nextMonth() }
+    const step = { monthly: 1, quarterly: 3, yearly: 12 }[F('recurring.frequency').value] || 1; a.value = num(a) + ch.extra_monthly_contribution * step;
+  }
+  if (ch.reduce_monthly_need_pct) { const n = F('monthly_need.amount'); n.value = Math.round(num(n) * (1 - ch.reduce_monthly_need_pct / 100)) }
+  $$('#goals .row').forEach(row => {
+    const d = $('[data-g="target_date"]', row), a = $('[data-g="target_amount"]', row);
+    if (ch.delay_goal_months && d.value) { const x = new Date(d.value); x.setMonth(x.getMonth() + ch.delay_goal_months); d.value = x.toISOString().slice(0, 10) }
+    if (ch.reduce_goal_pct) a.value = Math.round(num(a) * (1 - ch.reduce_goal_pct / 100));
+  });
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  $('#policybanner').insertAdjacentHTML('afterend', '<div class="banner ok">Changes applied to the form. Tick the boxes if needed and click “Get recommendation” to re-run.</div>');
+}
+async function report(download) {
+  const r = await fetch(`/recommendations/${lastId}/report?download=${download}`, { headers: { 'X-API-Key': $('#apikey').value.trim() } });
+  const url = URL.createObjectURL(await r.blob());
+  if (download) { const a = document.createElement('a'); a.href = url; a.download = lastId + '.html'; a.click() } else window.open(url, '_blank');
+}
+
+// ---------- example ----------
+function setF(path, v) { const el = $(`[data-f="${path}"]`); if (el) el.value = v }
+$('#example').onclick = () => {
+  const ex = { lump_sum: '5000000', 'recurring.amount': '25000', 'recurring.frequency': 'monthly', 'recurring.start_date': nextMonth(),
+    'monthly_need.amount': '30000', 'monthly_need.start_date': nextMonth(2), 'monthly_need.duration_months': '120', 'monthly_need.inflation_linked': 'true', 'monthly_need.other_income': '5000',
+    'suitability.age': '40', 'suitability.horizon_years': '10', 'suitability.loss_capacity': 'medium', 'suitability.income_stability': 'medium', 'suitability.dependants': '2',
+    'suitability.liabilities_monthly': '20000', 'suitability.emergency_reserve': '300000', 'suitability.near_term_liquidity': '100000', residence: 'India' };
+  Object.entries(ex).forEach(([k, v]) => setF(k, v));
+  $('#goals').innerHTML = ''; goalRow({ name: 'Education', target_amount: '2000000', target_date: nextMonth(0, 10), priority: 'high', amount_basis: 'todays_money' });
+  $('#goals_none').checked = false; $('#pres_none').checked = true; $('#hold_none').checked = true; $('#ex_none').checked = true;
+  QUESTIONS.forEach(q => { const r = $(`input[name=${q.id}][value="3"]`); if (r) r.checked = true });
+  toggleNone(); clearErrors();
+};
+function nextMonth(add = 1, years = 0) { const d = new Date(); d.setDate(1); d.setFullYear(d.getFullYear() + years); d.setMonth(d.getMonth() + add); return d.toISOString().slice(0, 10) }
+
+// ---------- boot ----------
+(async () => {
+  const k = store.get('k'); if (k) $('#apikey').value = k;
+  try { const c = await (await fetch('/ui-config')).json();   // local dev only: server returns the key to localhost
+        if (c.api_key) { devMode = true; if (!$('#apikey').value) { $('#apikey').value = c.api_key; $('#apikey').placeholder = 'filled automatically (local dev)' } } } catch {}
+  const d = await (await fetch('/planning-defaults')).json();
+  QUESTIONS = d.questionnaire.questions; $('#qver').textContent = `(${d.questionnaire.version}; ${d.questionnaire.scale})`;
+  $('#qs').innerHTML = QUESTIONS.map(q => `<div class="q" data-q="${q.id}"><div>${esc(q.text)}</div><div class="opts">${[1,2,3,4,5].map(i => `<label class="inline"><input type="radio" name="${q.id}" value="${i}">${i}</label>`).join('')}</div></div>`).join('');
+  if (d.policy_status !== 'approved') $('#policybanner').innerHTML = `<div class="banner warn">Draft policy ${esc(d.policy_version)}: assumptions and limits are placeholders pending approval. Not for customer use.</div>`;
+  const sc = d.scenarios, b = Object.keys(sc.base.returns);
+  $('#defaults').innerHTML = `<div class="tablewrap"><table><tr><th>Assumption (gross, per year)</th><th class="n">Base</th><th class="n">Adverse</th></tr>
+    <tr><td>Inflation</td><td class="n">${pct(sc.base.inflation)}</td><td class="n">${pct(sc.adverse.inflation)}</td></tr>
+    ${b.map(x => `<tr><td>${esc(x.replace(/_/g, ' '))} return</td><td class="n">${pct(sc.base.returns[x])}</td><td class="n">${pct(sc.adverse.returns[x])}</td></tr>`).join('')}</table></div>
+    <p><small>Tax drag: equity-oriented ${pct(d.tax.equity_rate)}, other ${pct(d.tax.default_slab_rate)} unless you enter a slab. Reserve covers ${d.reserve.months} months of outflows. Max ${pct(d.limits.max_fund_weight)} per scheme, ${pct(d.limits.max_amc_weight)} per AMC. Rounding tolerance ${d.rounding_tolerance}. Fund data older than ${d.freshness.max_snapshot_age_days} days blocks a recommendation.</small></p>`;
+  if (['localhost', '127.0.0.1'].includes(location.hostname) && !$('#apikey').value) $('#apikey').placeholder = 'X-API-Key (local dev key is in .env)';
+  if (devMode) $('#example').click();   // local dev: start with the sample plan loaded (consent and confirm stay manual)
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "finio-ui",
+      "runtimeExecutable": ".venv/bin/uvicorn",
+      "runtimeArgs": ["finio.api:app", "--port", "5501"],
+      "port": 5501
+    }
+  ]
+}
