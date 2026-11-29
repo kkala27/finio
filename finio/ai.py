@@ -45,6 +45,21 @@ class OllamaProvider:
             return None
 
 
+    def chat(self, messages: list[dict], tools: list[dict] | None = None) -> dict | None:
+        """One chat turn that may return tool calls. Returns the message dict, or None when unavailable."""
+        if (config.get("AI_ENABLED") or "true").lower() == "false":
+            return None
+        try:
+            body = {"model": self.model, "stream": False, "options": {"temperature": 0, "seed": 7}, "messages": messages}
+            if tools:
+                body["tools"] = tools
+            r = httpx.post(f"{self.base}/api/chat", timeout=self.timeout, json=body)
+            r.raise_for_status()
+            return r.json()["message"]
+        except Exception:
+            return None
+
+
 # ---------------------------------------------------------------- facts
 def _inr(x) -> str:
     n = int(Decimal(str(x)).quantize(Decimal("1")))

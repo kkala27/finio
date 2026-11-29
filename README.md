@@ -33,3 +33,6 @@ Env (optional, in `.env`): `AI_MODEL=qwen2.5:7b-instruct`, `AI_BASE_URL=http://l
 
 ## Data source
 The app reads fund data straight from the source Postgres (SOURCE_DATABASE_URL, read-only). The pull takes ~15s, so it is reused for SNAPSHOT_TTL_SECONDS (default 600). Each pull is saved in the local engine DB so recommendations stay reproducible/auditable; if the source is unreachable the last saved copy is used and a message says so.
+
+## Chat about a recommendation
+`POST /recommendations/{id}/chat` ({"message", "history"}) powers the "Ask about this recommendation" card. A local-model agent (Ollama) starts with the inputs and plan in context and may call read-only tools: get_plan_details, get_scheme, why_excluded, what_if (re-runs the real engine, never saved). Numbers in the final answer must appear in the context/tool results, else it retries once and then shows the raw engine findings. Needs Ollama; without it the card says so.

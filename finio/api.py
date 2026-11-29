@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
-from . import ai, config, snapshot as source, store
+from . import agent, ai, config, snapshot as source, store
 from .engine import run
 from .money import jsonable
 from .policy import POLICY
@@ -138,6 +138,22 @@ def create_app(engine=None, policy: dict | None = None, ai_provider="default", l
         out = ai.suggest_options(r, raw, snap, pol, date.fromisoformat(r["asof"]), provider)
         store.save_ai(db(), rec_id, "options", out)
         return jsonable(out)
+
+    @app.post("/recommendations/{rec_id}/chat")
+    def chat(rec_id: str, body: dict, u: str = Depends(user)):
+        msg = str(body.get("message") or "").strip()[:agent.MAX_CHARS]
+        if not msg:
+            raise HTTPException(422, "message is required")
+        hist = [{"role": h["role"], "content": str(h.get("content", ""))[:agent.MAX_CHARS]}
+                for h in (body.get("history") or [])[-agent.MAX_HISTORY:]
+                if isinstance(h, dict) and h.get("role") in ("user", "assistant")]
+        r, raw = store.get_recommendation(db(), u, rec_id), store.get_input(db(), u, rec_id)
+        if r is None or raw is None:
+            raise HTTPException(404, "Not found")
+        snap = store.get_snapshot(db(), r["data"]["snapshot_id"])
+        if snap is None:
+            raise HTTPException(409, "Original data snapshot is no longer available")
+        return jsonable(agent.chat(r, raw, snap, pol, date.fromisoformat(r["asof"]), hist, msg, provider))
 
     @app.delete("/me/data")
     def erase(u: str = Depends(user)):

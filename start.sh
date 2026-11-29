@@ -14,7 +14,8 @@ PORT="${PORT:-$(grep -E '^PORT=' .env | cut -d= -f2 | tr -d '[:space:]')}"
 PORT="${PORT:-5500}"
 
 say "Checking virtual environment"
-if [ ! -x .venv/bin/uvicorn ]; then
+if ! .venv/bin/python -c 'import uvicorn' >/dev/null 2>&1; then
+  rm -rf .venv
   PY="$(command -v python3.13 || command -v /opt/homebrew/bin/python3.13 || command -v python3 || true)"
   [ -n "$PY" ] || die "Python 3 not found. Install it with: brew install python@3.13"
   "$PY" -m venv .venv
