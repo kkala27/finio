@@ -109,6 +109,17 @@ details{margin:10px 0} summary{cursor:pointer;font-weight:600;color:var(--brand)
 .chatform{display:flex;gap:8px;margin-top:12px} .chatform input{margin:0;flex:1}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 0} .chips button{padding:7px 13px;font-size:13px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .opt{border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0}
+.try-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+#agent{position:fixed;top:0;right:0;bottom:0;width:min(450px,100vw);background:var(--card);border-left:1px solid var(--line);box-shadow:-10px 0 34px rgba(40,80,120,.16);display:flex;flex-direction:column;z-index:30}
+#agent[hidden]{display:none}
+#agent header{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line)}
+#agent header b{font-size:16px} #agent header small{flex:1} #agent header button{padding:5px 10px}
+#agent .chat{flex:1;max-height:none;padding:14px 16px;overflow-y:auto}
+#agent .chips{padding:0 16px 10px;margin:0}
+#agForm{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--line);align-items:center} #agForm input{margin:0;flex:1}
+.msg.rich{max-width:100%;width:100%;white-space:normal} .msg.rich h4{margin:10px 0 4px;font-size:14px} .msg.rich ul{margin:4px 0;padding-left:20px}
+.msg.rich .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.dots::after{content:'…';animation:blink 1s infinite} @keyframes blink{50%{opacity:.2}}
 </style>
 </head>
 <body>
@@ -127,7 +138,7 @@ details{margin:10px 0} summary{cursor:pointer;font-weight:600;color:var(--brand)
   <div class="intro">
     <h1>Plan your mutual fund portfolio</h1>
     <p>Answer a few questions about your money and goals. We first check the plan is affordable, then build a diversified portfolio and explain every choice. These are estimates, not guarantees.</p>
-    <button type="button" class="btn sm try" id="example">Fill with example answers</button>
+    <div class="try-row"><button type="button" class="btn primary" id="askAgent">💬 Ask Agent to guide me</button><button type="button" class="btn sm" id="example">Fill with example answers</button></div>
   </div>
   <div id="stepof"></div>
   <nav class="progress" id="progress" aria-label="Progress"></nav>
@@ -235,6 +246,13 @@ details{margin:10px 0} summary{cursor:pointer;font-weight:600;color:var(--brand)
 
 <div id="resultView" hidden></div>
 </main>
+
+<aside id="agent" hidden role="dialog" aria-label="Finio agent">
+  <header><b>Finio Agent</b><small id="agProg"></small><button class="btn sm" id="agRestart" type="button">Restart</button><button class="btn sm" id="agClose" type="button" aria-label="Close chat">✕</button></header>
+  <div class="chat" id="agLog" aria-live="polite"></div>
+  <div class="chips" id="agChips"></div>
+  <form id="agForm"><button type="button" class="btn sm" id="agBack" title="Change my previous answer">↩ Back</button><input id="agIn" maxlength="600" autocomplete="off" placeholder="Type your answer…" aria-label="Your answer"><button class="btn primary" id="agSend">Send</button></form>
+</aside>
 
 <script>
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -596,6 +614,80 @@ $('#example').onclick = () => {
   ['recurring', 'need'].forEach(n => setSeg(n, 'yes')); setSeg('goals', 'add'); ['preserve', 'excl'].forEach(n => setSeg(n, 'none')); setSeg('holds', 'none');
   $$('[data-qs]').forEach(s => s.value = '3');
 };
+
+// ---------- Ask Agent: conversational intake, then plan, summary and report ----------
+const AG = { state: null, started: false, busy: false, mode: 'intake', rec: null, hist: [] };
+const agKey = () => ({ 'Content-Type': 'application/json', 'X-API-Key': $('#apikey').value.trim() });
+function agBubble(cls, text) { const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text; $('#agLog').appendChild(d); $('#agLog').scrollTop = $('#agLog').scrollHeight; return d }
+function agRich(html) { const d = document.createElement('div'); d.className = 'msg bot rich'; d.innerHTML = html; $('#agLog').appendChild(d); $('#agLog').scrollTop = $('#agLog').scrollHeight; return d }
+function agChips(list) { $('#agChips').innerHTML = (list || []).map(q => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join(''); $$('#agChips [data-q]').forEach(b => b.onclick = () => agSend(b.dataset.q)) }
+function agBusy(on) { AG.busy = on; ['#agIn', '#agSend', '#agBack'].forEach(s => $(s).disabled = on); if (!on) $('#agIn').focus() }
+function openAgent() { $('#agent').hidden = false; if (!AG.started) { AG.started = true; agTurn(null, 'start') } else $('#agIn').focus() }
+function resetAgent() { AG.state = null; AG.mode = 'intake'; AG.rec = null; AG.hist = []; $('#agLog').innerHTML = ''; agChips([]); $('#agIn').placeholder = 'Type your answer…'; $('#agBack').hidden = false; agTurn(null, 'restart') }
+
+async function agTurn(message, action) {
+  agBusy(true); const wait = agBubble('bot', ''); wait.classList.add('dots');
+  try {
+    const res = await fetch('/intake/turn', { method: 'POST', headers: agKey(), body: JSON.stringify({ state: AG.state, message, action }) });
+    wait.remove();
+    if (res.status === 401) { agBubble('bot warn', 'The access key is missing or invalid. Enter it under “Access key” at the top of the page.'); $('#keybox').open = true; return }
+    const o = await res.json(); AG.state = o.state;
+    o.messages.forEach(m => agBubble('bot', m));
+    $('#agProg').textContent = o.answered ? `${o.answered} answered` : '';
+    $('#agBack').disabled = !o.can_back; agChips(o.quick);
+    if (o.done) { agChips([]); await agFinish(o.payload) }
+  } catch (e) { wait.remove(); agBubble('bot warn', 'Could not reach the server.') }
+  finally { agBusy(false) }
+}
+async function agSend(text) {
+  text = (text ?? $('#agIn').value).trim(); if (!text || AG.busy) return;
+  $('#agIn').value = ''; agBubble('user', text); agChips([]);
+  if (AG.mode === 'qa') return agAsk(text);
+  agTurn(text, null);
+}
+async function agAsk(q) {   // after the plan exists: the same agent that powers the Ask AI tab
+  agBusy(true); const wait = agBubble('bot', ''); wait.classList.add('dots');
+  try {
+    const res = await fetch(`/recommendations/${AG.rec.recommendation_id}/chat`, { method: 'POST', headers: agKey(), body: JSON.stringify({ message: q, history: AG.hist.slice(-10) }) });
+    const o = await res.json().catch(() => ({})); wait.remove();
+    if (!res.ok) { agBubble('bot warn', o.detail || 'Something went wrong.'); return }
+    agBubble(o.source === 'ai' ? 'bot' : 'bot warn', o.reply); AG.hist.push({ role: 'user', content: q }, { role: 'assistant', content: o.reply });
+  } catch (e) { wait.remove(); agBubble('bot warn', 'Could not reach the server.') } finally { agBusy(false) }
+}
+async function agFinish(payload) {
+  const wait = agBubble('bot', 'Working out your plan. This takes about 15 to 30 seconds'); wait.classList.add('dots'); agBusy(true);
+  try {
+    const asof = new URLSearchParams(location.search).get('asof');
+    const res = await fetch('/recommendations' + (asof ? '?asof=' + encodeURIComponent(asof) : ''), { method: 'POST', headers: agKey(), body: JSON.stringify(payload) });
+    const j = await res.json(); wait.remove();
+    if (res.status === 422) { agRich(`<b>I couldn't build a plan from those answers.</b><ul>${(j.errors || []).map(e => `<li><b>${esc(e.field)}</b>: ${esc(e.message)}</li>`).join('')}</ul><p>Type “back” to change your last answers, or “restart” to begin again.</p>`); return }
+    if (!res.ok) { agBubble('bot warn', j.detail || 'Request failed.'); return }
+    lastId = j.recommendation_id; AG.rec = j; AG.hist = []; AG.mode = 'qa';
+    const [cls, title, sub] = STATUS[j.status] || ['warn', j.status, ''], P = j.profile, A = j.allocation, F = j.feasibility;
+    let h = `<h4>${esc(title)}</h4><p>${esc(sub)}</p>`;
+    if (P) h += `<ul><li>Amount to invest: <b>${inr0(P.capital.investable_capital)}</b></li>${P.risk ? `<li>Risk profile: <b>${esc(P.risk.effective_name)}</b> (level ${P.risk.effective_level} of 5)</li>` : ''}${F ? `<li>Expected balance at the end: <b>${inr0(F.base.ending_capital)}</b> (adverse case ${inr0(F.adverse.ending_capital)})</li>` : ''}${j.costs ? `<li>Yearly fund cost: <b>${esc(j.costs.weighted_expense_ratio_pct)}%</b></li>` : ''}</ul>`;
+    if (A) h += `<h4>Suggested mix</h4><ul>${A.categories.map(c => `<li>${esc(c.label)}: <b>${pct1(c.weight)}</b> (${inr0(c.amount)})</li>`).join('')}</ul><p><small>Spread across ${A.schemes.length} funds.</small></p>`;
+    const warns = (j.messages || []).filter(m => /DRAFT|fallback|Universe|diversification|NOT modelled|days old|unavailable/i.test(m));
+    if (warns.length) h += `<h4>Things to know</h4><ul>${warns.map(m => `<li>${esc(m)}</li>`).join('')}</ul>`;
+    const box = agRich(h + '<div id="agExplain"><small class="dots">Writing your summary</small></div><div id="agOpts"></div>');
+    const post = p => fetch(`/recommendations/${j.recommendation_id}/${p}`, { method: 'POST', headers: agKey() }).then(x => x.ok ? x.json() : Promise.reject());
+    if (['feasible', 'infeasible', 'no_solution'].includes(j.status)) {
+      try { const e = await post('explain');
+        $('#agExplain', box).innerHTML = `<h4>Summary</h4><p>${esc(e.summary)}</p>${e.key_points?.length ? '<ul>' + e.key_points.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : ''}${e.watch_outs?.length ? '<h4>Keep in mind</h4><ul>' + e.watch_outs.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : ''}` } catch { $('#agExplain', box).remove() }
+      if (j.status === 'infeasible') { try { const o = await post('options');
+        $('#agOpts', box).innerHTML = `<h4>Ways to close the gap</h4>` + (o.options.length ? o.options.map(x => `<p><b>${esc(x.title)}</b><br><small>${esc(x.rationale)}</small></p><ul>${Object.entries(x.changes).map(([k, v]) => `<li>${esc(CH[k] ? CH[k](v) : k)}</li>`).join('')}</ul>`).join('') : '<p>No single change closes it; try a larger one or a later goal date.</p>') } catch { $('#agOpts', box).remove() } }
+    } else { $('#agExplain', box)?.remove() }
+    box.insertAdjacentHTML('beforeend', `<div class="btns"><button type="button" class="btn primary sm" id="agDl">⬇ Download report</button><button type="button" class="btn sm" id="agOpen">Open report</button><button type="button" class="btn sm" id="agFull">See full results</button></div><p><small>You can keep asking me about this plan below.</small></p>`);
+    $('#agDl', box).onclick = () => report(true); $('#agOpen', box).onclick = () => report(false);
+    $('#agFull', box).onclick = () => { $('#agent').hidden = true; showResult(j) };
+    $('#agLog').scrollTop = $('#agLog').scrollHeight;
+    $('#agIn').placeholder = 'Ask a question about your plan…'; $('#agBack').hidden = true; $('#agProg').textContent = 'plan ready';
+    agChips(j.status === 'infeasible' ? ['Why is there a funding gap?', 'What is the smallest change that fixes it?'] : ['Why this mix of funds?', 'What happens in the adverse scenario?', 'What if I add ₹5,00,000 to the lump sum?']);
+  } catch (e) { wait.remove(); agBubble('bot warn', 'Could not reach the server.') } finally { agBusy(false) }
+}
+$('#askAgent').onclick = openAgent; $('#agClose').onclick = () => { $('#agent').hidden = true };
+$('#agForm').onsubmit = e => { e.preventDefault(); agSend() }; $('#agBack').onclick = () => { if (!AG.busy) agTurn(null, 'back') };
+$('#agRestart').onclick = () => { if (!AG.busy) resetAgent() };
 
 // ---------- boot ----------
 $$('select[data-months]').forEach(s => fillMonthSelect(s, +s.dataset.months));

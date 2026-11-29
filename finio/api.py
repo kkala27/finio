@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
-from . import agent, ai, config, snapshot as source, store
+from . import agent, ai, config, intake, snapshot as source, store
 from .engine import run
 from .money import jsonable
 from .policy import POLICY
@@ -154,6 +154,15 @@ def create_app(engine=None, policy: dict | None = None, ai_provider="default", l
         if snap is None:
             raise HTTPException(409, "Original data snapshot is no longer available")
         return jsonable(agent.chat(r, raw, snap, pol, date.fromisoformat(r["asof"]), hist, msg, provider))
+
+    @app.post("/intake/turn")
+    def intake_turn(body: dict, u: str = Depends(user)):
+        """One step of the conversational intake. Stateless: the client sends back the state it was given."""
+        msg = body.get("message")
+        return jsonable(intake.turn(body.get("state") if isinstance(body.get("state"), dict) else None,
+                                    str(msg)[:600] if msg is not None else None,
+                                    body.get("action") if body.get("action") in ("start", "back", "restart") else None,
+                                    pol, provider, date.today()))
 
     @app.delete("/me/data")
     def erase(u: str = Depends(user)):
