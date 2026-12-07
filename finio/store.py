@@ -37,6 +37,16 @@ ai_output = Table("ai_output", md,
                   Column("payload", JSONB, nullable=False))
 
 
+workflow_event = Table("workflow_event", md,
+                       Column("id", String, primary_key=True), Column("recommendation_id", String, index=True),
+                       Column("user_id", String), Column("role", String), Column("action", String),
+                       Column("at", DateTime(timezone=True), default=now), Column("detail", JSONB, nullable=False))
+chat_log = Table("chat_log", md,
+                 Column("id", String, primary_key=True), Column("recommendation_id", String, index=True),
+                 Column("user_id", String), Column("at", DateTime(timezone=True), default=now),
+                 Column("payload", JSONB, nullable=False))
+
+
 def make_engine(url: str | None = None):
     e = create_engine(url or config.get("ENGINE_DATABASE_URL"))
     md.create_all(e)
@@ -62,57 +72,97 @@ def latest_snapshot(engine) -> dict | None:
     return row[0] if row else None
 
 
-def save_recommendation(engine, user: str, raw: dict, result: dict) -> None:
+def _uid() -> str:
     import uuid
-    res = jsonable(result)
+    return uuid.uuid4().hex
+
+
+def _row(c, rec_id: str):
+    return c.execute(select(recommendation.c.result, recommendation.c.input)
+                     .where(recommendation.c.recommendation_id == rec_id)).first()
+
+
+def _visible(result: dict, actor: dict) -> bool:
+    owner = result.get("owner")
+    return bool(owner) and (actor["role"] == "reviewer" or owner["org"] == actor["org"])
+
+
+def save_recommendation(engine, actor: dict, raw: dict, result: dict) -> dict | None:
+    """First write wins, so a stored record never changes. Returns the stored result, or None on an ownership clash."""
+    res = jsonable({**result, "owner": {"user": actor["user"], "org": actor["org"]}})
     with engine.begin() as c:
         stmt = pg_insert(recommendation).values(
-            recommendation_id=res["recommendation_id"], user_id=user, status=res["status"],
-            snapshot_id=res["data"]["snapshot_id"], policy_version=res["policy"]["version"], input=jsonable(raw),
-            result=res)
-        c.execute(stmt.on_conflict_do_update(index_elements=["recommendation_id"],
-                                             set_={"result": res, "status": res["status"]}))
-        if raw.get("consent") is True:
-            c.execute(insert(consent).values(id=uuid.uuid4().hex, user_id=user,
-                                             recommendation_id=res["recommendation_id"],
+            recommendation_id=res["recommendation_id"], user_id=actor["user"], status=res["status"],
+            snapshot_id=res["data"]["snapshot_id"], policy_version=res["policy"]["version"], input=jsonable(raw), result=res)
+        new = c.execute(stmt.on_conflict_do_nothing(index_elements=["recommendation_id"])).rowcount
+        if new and raw.get("consent") is True:
+            c.execute(insert(consent).values(id=_uid(), user_id=actor["user"], recommendation_id=res["recommendation_id"],
                                              policy_version=res["policy"]["version"]))
-        audit(c, user, "recommendation_created", f"{res['recommendation_id']} {res['status']}")
+        audit(c, actor["user"], "recommendation_requested", f"{res['recommendation_id']} {res['status']}")
+        stored = _row(c, res["recommendation_id"])[0]
+    return stored if _visible(stored, actor) else None
 
 
-def get_recommendation(engine, user: str, rec_id: str) -> dict | None:
+def get_recommendation(engine, actor: dict, rec_id: str) -> dict | None:
     with engine.connect() as c:
-        row = c.execute(select(recommendation.c.result).where(recommendation.c.recommendation_id == rec_id,
-                                                              recommendation.c.user_id == user)).first()
-    return row[0] if row else None
+        row = _row(c, rec_id)
+    return row[0] if row and _visible(row[0], actor) else None
 
 
-def delete_user_data(engine, user: str) -> int:
+def get_input(engine, actor: dict, rec_id: str) -> dict | None:
+    with engine.connect() as c:
+        row = _row(c, rec_id)
+    return row[1] if row and _visible(row[0], actor) else None
+
+
+def list_recommendations(engine, actor: dict, limit: int = 30) -> list[dict]:
+    with engine.connect() as c:
+        rows = c.execute(select(recommendation.c.result, recommendation.c.created_at)
+                         .order_by(recommendation.c.created_at.desc()).limit(500)).all()
+    return [{"result": r, "created_at": at} for r, at in rows if _visible(r, actor)][:limit]
+
+
+def add_event(engine, rec_id: str, actor: dict, action: str, detail: dict) -> None:
+    with engine.begin() as c:
+        c.execute(insert(workflow_event).values(id=_uid(), recommendation_id=rec_id, user_id=actor["user"],
+                                                role=actor["role"], action=action, detail=jsonable(detail)))
+        audit(c, actor["user"], f"workflow_{action}", rec_id)
+
+
+def events(engine, rec_id: str) -> list[dict]:
+    with engine.connect() as c:
+        rows = c.execute(select(workflow_event).where(workflow_event.c.recommendation_id == rec_id)
+                         .order_by(workflow_event.c.at)).mappings().all()
+    return [{"user": r["user_id"], "role": r["role"], "action": r["action"], "at": r["at"].isoformat(), "detail": r["detail"]} for r in rows]
+
+
+def log_chat(engine, rec_id: str, actor: dict, payload: dict) -> None:
+    with engine.begin() as c:
+        c.execute(insert(chat_log).values(id=_uid(), recommendation_id=rec_id, user_id=actor["user"], payload=jsonable(payload)))
+
+
+def delete_user_data(engine, user: str) -> dict:
+    """Erases drafts only. Records that entered review are kept for the regulatory retention period."""
     with engine.begin() as c:
         ids = [r[0] for r in c.execute(select(recommendation.c.recommendation_id).where(recommendation.c.user_id == user))]
-        c.execute(delete(ai_output).where(ai_output.c.recommendation_id.in_(ids)))
-        n = c.execute(delete(recommendation).where(recommendation.c.user_id == user)).rowcount
-        c.execute(delete(consent).where(consent.c.user_id == user))
-        audit(c, user, "user_data_deleted", f"{n} recommendation(s)")
-    return n
+        kept = {r[0] for r in c.execute(select(workflow_event.c.recommendation_id).where(workflow_event.c.recommendation_id.in_(ids)))}
+        gone = [i for i in ids if i not in kept]
+        for table in (ai_output, chat_log, consent, recommendation):
+            c.execute(delete(table).where(table.c.recommendation_id.in_(gone)))
+        audit(c, user, "draft_data_deleted", f"{len(gone)} deleted, {len(kept)} retained")
+    return {"deleted_drafts": len(gone), "retained_records": len(kept)}
 
 
 def purge_older_than(engine, days: int) -> int:
-    """Retention job: removes stored inputs/results older than `days`. Audit events are kept without payloads."""
+    """Retention job: removes inputs/results older than `days`. Audit events are kept without payloads."""
     cutoff = now() - timedelta(days=days)
     with engine.begin() as c:
         old = [r[0] for r in c.execute(select(recommendation.c.recommendation_id).where(recommendation.c.created_at < cutoff))]
-        c.execute(delete(ai_output).where(ai_output.c.recommendation_id.in_(old)))
-        n = c.execute(delete(recommendation).where(recommendation.c.created_at < cutoff)).rowcount
-        c.execute(delete(consent).where(consent.c.granted_at < cutoff))
+        for table in (ai_output, chat_log, consent, workflow_event):
+            c.execute(delete(table).where(table.c.recommendation_id.in_(old)))
+        n = c.execute(delete(recommendation).where(recommendation.c.recommendation_id.in_(old))).rowcount
         audit(c, "system", "retention_purge", f"{n} older than {days}d")
     return n
-
-
-def get_input(engine, user: str, rec_id: str) -> dict | None:
-    with engine.connect() as c:
-        row = c.execute(select(recommendation.c.input).where(recommendation.c.recommendation_id == rec_id,
-                                                             recommendation.c.user_id == user)).first()
-    return row[0] if row else None
 
 
 def get_snapshot(engine, snapshot_id: str) -> dict | None:

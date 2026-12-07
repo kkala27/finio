@@ -2,7 +2,7 @@
 payload the form builds.
 
 The conversation is a deterministic script, so every required field is always asked. Answers are parsed by rules
-first ("50 lakh", "in 10 years", "yes", "the second one"). Only when the rules cannot read an answer is the local
+first ("10 crore", "in 6 months", "yes", "the second one"). Only when the rules cannot read an answer is the local
 model asked to map it to a value, and its output is re-parsed by the same rules, so it can never inject anything the
 parsers would reject. State lives in the client; each turn is stateless on the server and nothing is stored until the
 recommendation itself is created.
@@ -18,6 +18,7 @@ from decimal import Decimal
 from typing import Any, Callable, Iterator
 
 from .ai import _inr
+from .inputs import ONBOARDING, PAN
 
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 
@@ -76,14 +77,6 @@ def parse_int(t: str, lo: int, hi: int, zero_words: bool = False):
     if not lo <= v <= hi:
         return None, f"Please enter a number between {lo} and {hi}."
     return v, None
-
-
-def parse_slab(t: str):
-    s = _clean(t)
-    if re.search(r"not sure|don'?t know|do not know|default|skip|no idea|unsure", s):
-        return "default", None
-    v, e = parse_int(t, 0, 40)
-    return (str(v), None) if e is None else (None, "Type a percentage like 20 or 30, or say “not sure”.")
 
 
 def parse_months(t: str):
@@ -186,113 +179,115 @@ def _next_month(today: date) -> str:
     return f"{today.year + y}-{m + 1:02d}-01"
 
 
-INCOME = [("low", "Variable or uncertain", ("variable", "uncertain", "unstable", "irregular", "freelance", "business", "low")),
-          ("medium", "Fairly steady", ("fairly", "steady", "moderate", "average", "medium")),
-          ("high", "Very stable", ("very stable", "salaried", "government", "secure", "stable job", "high"))]
-LOSS = [("low", "Low: can't take big drops", ("low", "can't", "cannot", "none", "very little")),
-        ("medium", "Medium: some drops are OK", ("medium", "some", "moderate")),
-        ("high", "High: can ride out drops", ("high", "a lot", "can ride", "plenty"))]
-FREQ = [("monthly", "Every month", ("month", "monthly", "sip")), ("quarterly", "Every quarter", ("quarter", "quarterly", "3 months")),
-        ("yearly", "Every year", ("year", "yearly", "annual", "annually"))]
-PRIORITY = [("high", "High: must happen", ("high", "must", "important", "essential")), ("medium", "Medium", ("medium", "moderate", "normal")),
-            ("low", "Low: nice to have", ("low", "nice", "optional"))]
-BASIS = [("todays_money", "Today's money", ("today", "current", "present", "now")), ("future_money", "Future money", ("future", "then", "that time", "at that"))]
+def parse_percent(t: str):
+    m = re.search(r"\d+(?:\.\d+)?", _clean(t))
+    if not m:
+        return None, "Please give a percentage, like 2 or 0.5."
+    v = float(m.group())
+    return (f"{v:g}", None) if v <= 25 else (None, "Please enter a percentage between 0 and 25.")
 
 
-def defaults_text(pol: dict) -> str:
-    sc, lim = pol["scenarios"], pol["limits"]
-    draft = " These values are drafts pending approval." if pol["status"] != "approved" else ""
-    return (f"Standard assumptions: inflation {float(sc['base']['inflation']) * 100:.1f}% in the base case and "
-            f"{float(sc['adverse']['inflation']) * 100:.1f}% in the adverse case; a safety reserve covering {pol['reserve']['months']} months "
-            f"of outflows; at most {float(lim['max_fund_weight']) * 100:.0f}% in one fund and {float(lim['max_amc_weight']) * 100:.0f}% with one fund house. "
-            f"Returns are estimates, not guarantees.{draft}")
+def _horizon(t: str):
+    v, e = parse_months(t)
+    if e is None and v > 120:
+        return None, "The horizon can be at most 10 years."
+    return v, e
+
+
+def _pan(t: str):
+    s = re.sub(r"\s+", "", t).upper()
+    return (s, None) if PAN.match(s) else (None, "A PAN looks like AAAAA9999A.")
+
+
+def _text(t: str):
+    return (t.strip()[:120], None) if t.strip() else (None, "Please type an answer.")
+
+
+ENTITY = [("private_limited", "Private limited company", ("private", "pvt")), ("public_limited", "Public limited company", ("public",)),
+          ("llp", "LLP", ("llp", "partnership")), ("other", "Other", ("other", "trust", "society"))]
+KIND = [("statutory", "Statutory payment (tax, GST, PF)", ("statutory", "tax", "gst", "pf", "tds")),
+        ("capex", "Capital expenditure", ("capex", "capital", "equipment")),
+        ("debt", "Debt repayment", ("debt", "loan", "emi", "repayment")), ("other", "Other payment", ("other",))]
+APPETITE = [("conservative", "Conservative: protect cash first", ("conservative", "low", "safe")),
+            ("moderate", "Moderate: some movement is fine", ("moderate", "medium", "balanced")),
+            ("aggressive", "Aggressive: more movement is fine", ("aggressive", "high"))]
+CREDIT = [("sovereign_only", "Government securities only", ("sovereign", "government", "gilt")),
+          ("high_quality", "High-quality credit only", ("high quality", "high-quality", "aaa")),
+          ("as_per_policy", "As per our investment policy", ("as per", "policy"))]
+CATS = [("all", "All categories our policy allows", ("all", "any", "everything")),
+        ("cash", "Overnight and liquid only", ("overnight and liquid", "liquid only")),
+        ("debt", "Debt funds only (no hybrid)", ("debt only", "no hybrid", "debt funds"))]
+REDEEM = [("next_day", "Next business day is fine", ("next day", "t+1", "next business")),
+          ("same_day", "We need same-day access", ("same day", "same-day", "immediate")),
+          ("flexible", "A few days is fine", ("flexible", "few days", "no rush"))]
+
+
+def category_set(choice: str, pol: dict) -> list[str]:
+    if choice == "cash":
+        return ["overnight", "liquid"]
+    return [c for c in pol["categories"] if choice == "all" or "hybrid" not in c]
 
 
 def flow(a: dict, pol: dict, today: date) -> Iterator[Q]:
     """Yields questions in order. Each branch reads only answers that were already collected."""
-    yield Q("age", "Let's start with you. How old are you?", lambda t: parse_int(t, 18, 100), ack=lambda v: f"Age {v}.", hint="a whole number", llm=True)
-    yield Q("dependants", "How many people depend on you financially? (type 0 if nobody)", lambda t: parse_int(t, 0, 15, True),
-            quick=["0", "1", "2", "3", "4"], ack=lambda v: f"{v} dependant(s)." if v else "No dependants.", hint="a whole number", llm=True)
-    yield _choice("income", "How steady is your income?", INCOME, help="Salaried or government jobs are usually very stable; business or freelance income is often variable.")
-    yield _choice("loss", "If markets fell sharply, how much loss could you afford to take?", LOSS,
-                  help="This is about your finances, not your feelings: could you still meet your needs if the portfolio dropped a lot for a while?")
-    yield Q("horizon", "For how many years do you plan to stay invested?", lambda t: parse_int(t, 1, 40), quick=["3", "5", "10", "15", "20"],
-            ack=lambda v: f"{v} years.", hint="a whole number of years", llm=True)
-    yield Q("tax", "Which income tax slab are you in? Type a percentage like 20 or 30, or say “not sure”.", parse_slab,
-            quick=["Not sure", "5", "10", "20", "30"], ack=lambda v: "I'll use the default tax assumption." if v == "default" else f"{v}% slab.", hint="a percentage, or 'default' if unsure", llm=True)
-    yield _money("lump", "How much can you invest today as a lump sum? (for example 5,00,000 or 50 lakh)", "The amount you can put in right now, in rupees.")
-    yield _yn("sip", "Will you also invest regularly, like a monthly SIP?", "A SIP means adding a fixed amount every month or quarter.")
-    if a.get("sip"):
-        yield _money("sip_amt", "How much each time?", allow_zero=False)
-        yield _choice("sip_freq", "How often?", FREQ, ack=lambda v: f"{ {'monthly':'Monthly','quarterly':'Quarterly','yearly':'Yearly'}[v] }, starting next month.")
-    yield _money("reserve", "How much emergency money do you want to keep untouched? (0 if none)", "Money for surprises like medical bills or job loss. It stays safe and liquid.")
-    yield _money("near", "How much will you need within the next year? (0 if none)", "Planned expenses in the coming 12 months. We'll keep it in very safe funds.")
-    yield _money("liab", "What do you pay each month in loan EMIs and other fixed dues? (0 if none)")
-    yield _yn("need", "Do you plan to withdraw a regular monthly amount from this portfolio, for example to cover living costs?")
-    if a.get("need"):
-        yield _money("need_amt", "How much do you need each month, in today's money?", allow_zero=False)
-        yield _money("need_other", "How much other income covers part of that each month? (0 if none)")
-        yield Q("need_dur", "For how long will you need it? (for example 10 years)", parse_months, quick=["5 years", "10 years", "20 years"],
-                ack=lambda v: f"{v // 12} year(s)." if v % 12 == 0 else f"{v} months.", hint="a duration", llm=True)
-        yield _yn("need_infl", "Will that amount rise with prices (inflation) over time?", "Say yes if you'll need more rupees each year to keep the same lifestyle.")
-    yield _yn("has_goals", "Do you have future goals that need a lump of money, like a child's education or a home?")
-    if a.get("has_goals"):
+    # 1. corporate onboarding
+    yield Q("name", "Let's start with onboarding. What is the company's registered name?", _text, ack=lambda v: f"“{v}”.", hint="a name")
+    yield Q("pan", "What is the company's PAN?", _pan, ack=lambda v: "PAN noted.", hint="a PAN")
+    yield _choice("entity", "What kind of entity is it?", ENTITY)
+    yield _yn("onb_all", "Are all of these already complete?\n" + "\n".join(f"• {v}" for v in ONBOARDING.values()))
+    if a.get("onb_all") is False:
+        for key, label in ONBOARDING.items():
+            yield _yn(f"onb_{key}", f"Is this complete: {label}?", ack=lambda v: "Done." if v else "Marked as pending.")
+    # 2. treasury requirement assessment
+    yield _money("cash", "Now your treasury. What is the current cash balance? (for example 10 crore)", "All cash and bank balances in rupees.")
+    yield _money("opex", "What is the monthly operating expenditure?")
+    yield _money("burn", "What is the monthly net burn? (0 if cash flow positive)", "Cash going out minus cash coming in, per month.")
+    yield _money("buffer", "What minimum cash must always stay in the bank? (0 if none)")
+    yield _yn("pays", "Are there upcoming one-off payments, such as tax, capital expenditure or loan repayments?")
+    if a.get("pays"):
         i = 0
         while True:
-            n = i + 1
-            yield Q(f"g{i}_name", f"Goal {n}: what is it for?", lambda t: (t.strip()[:60], None) if t.strip() else (None, "Please give it a name."),
-                    quick=["Child's education", "Home purchase", "Retirement"], ack=lambda v: f"“{v}”.", hint="a short name")
-            yield _money(f"g{i}_amt", f"How much will goal {n} cost, in today's money?", allow_zero=False)
-            yield Q(f"g{i}_when", f"When will you need it? (for example 10 years, or March 2035)", lambda t: parse_when(t, today),
-                    ack=lambda v: f"Target month: {MONTHS[int(v[5:7]) - 1].title()} {v[:4]}.", hint="a future month or number of years", llm=True)
-            yield _choice(f"g{i}_prio", f"How important is goal {n}?", PRIORITY)
-            yield _yn(f"g{i}_more", "Do you have another goal to add?")
-            if not a.get(f"g{i}_more"):
+            yield _choice(f"c{i}_kind", f"Payment {i + 1}: what type is it?", KIND)
+            yield Q(f"c{i}_name", f"Payment {i + 1}: a short name?", _text, quick=["Advance tax", "Equipment", "Loan repayment"],
+                    ack=lambda v: f"“{v}”.", hint="a short name")
+            yield _money(f"c{i}_amt", f"Payment {i + 1}: how much?", allow_zero=False)
+            yield Q(f"c{i}_due", f"Payment {i + 1}: when is it due? (for example 4 months, or March 2027)",
+                    lambda t: parse_when(t, today), ack=lambda v: f"Due {MONTHS[int(v[5:7]) - 1].title()} {v[:4]}.",
+                    hint="a future month or number of months", llm=True)
+            yield _yn(f"c{i}_more", "Another upcoming payment?")
+            if not a.get(f"c{i}_more"):
                 break
             i += 1
-    yield _yn("pres", "Do you want to keep a minimum amount of capital safe by a certain date?", "For example, making sure at least ₹10,00,000 is still there in 5 years.")
-    if a.get("pres"):
-        yield _money("pres_amt", "What is the minimum amount to keep?", allow_zero=False)
-        yield Q("pres_when", "By when? (for example 5 years)", lambda t: parse_when(t, today), ack=lambda v: f"By {MONTHS[int(v[5:7]) - 1].title()} {v[:4]}.", hint="a future month or number of years", llm=True)
-        yield _choice("pres_basis", "Is that amount in today's money or future money?", BASIS)
-    yield _yn("holds", "Do you already hold any mutual funds that should be counted in this plan?")
-    if a.get("holds"):
-        i = 0
-        while True:
-            n = i + 1
-            yield Q(f"h{i}_code", f"Holding {n}: what is the fund's AMFI scheme code?", lambda t: (re.sub(r"\s+", "", t)[:30], None) if t.strip() else (None, "Please enter the code."), hint="a code")
-            yield _money(f"h{i}_val", "What is its current value?", allow_zero=False)
-            yield _money(f"h{i}_com", "How much of it is already set aside for goals? (0 if none)")
-            yield _yn(f"h{i}_lock", "Is it locked in, so it can't be sold yet?")
-            yield _yn(f"h{i}_more", "Another holding?")
-            if not a.get(f"h{i}_more"):
-                break
-            i += 1
-    yield _yn("excl", "Is there anything you do not want in the portfolio, like a specific fund, fund house or category?")
-    if a.get("excl"):
-        yield Q("ex_schemes", "Which schemes to avoid? (codes or ISINs separated by commas, or “none”)", parse_list, ack=lambda v: f"{len(v)} scheme(s)." if v else "None.", hint="a comma-separated list or none")
-        yield Q("ex_amcs", "Which fund houses to avoid? (or “none”)", parse_list, ack=lambda v: f"{len(v)} fund house(s)." if v else "None.", hint="a comma-separated list or none")
-        yield Q("ex_cats", "Which categories to avoid? (or “none”)", parse_list, ack=lambda v: f"{len(v)} categor(ies)." if v else "None.", hint="a comma-separated list or none")
-    for k, q in enumerate(pol["questionnaire"]["questions"], 1):
-        labels = RISK_ANSWERS.get(q["id"], ["1 (most cautious)", "2", "3", "4", "5 (most aggressive)"])
-        opts = [(str(i + 1), t, ()) for i, t in enumerate(labels)]
-        yield Q(q["id"], f"Risk question {k} of {len(pol['questionnaire']['questions'])}: {q['text']}",
-                (lambda opts: lambda t: parse_choice(t, opts))(opts), options=opts, quick=labels,
-                ack=lambda v: "Noted.", hint="one of: " + "; ".join(labels))
-    yield _yn("assume", recap(a, pol, today) + "\n\n" + defaults_text(pol) + "\n\nDo you accept these planning assumptions?")
-    yield _yn("consent", "Last one: do you agree to your information being used to create this recommendation?")
+    yield _yn("raise", "Is any fundraising expected? (it is noted, but never counted as cash)")
+    if a.get("raise"):
+        yield _money("raise_amt", "How much?", allow_zero=False)
+        yield Q("raise_when", "When is it expected?", lambda t: parse_when(t, today),
+                ack=lambda v: f"Expected {MONTHS[int(v[5:7]) - 1].title()} {v[:4]}.", hint="a future month", llm=True)
+    # 3. investment policy
+    yield Q("horizon", "Now your investment policy. Over what horizon should surplus cash be planned? (for example 18 months)", _horizon,
+            quick=["6 months", "12 months", "18 months", "3 years"], ack=lambda v: f"{v} months.", hint="a duration", llm=True)
+    yield _choice("appetite", "What is the company's risk appetite?", APPETITE)
+    yield Q("decline", "What is the largest temporary fall in value (NAV decline) the policy accepts, in percent?", parse_percent,
+            quick=["0.5", "1", "2", "5"], ack=lambda v: f"{v}%.", hint="a percentage", llm=True,
+            help="For example 1 means a fall of 1% is acceptable.")
+    yield _choice("credit", "What is the credit preference?", CREDIT)
+    yield _choice("cats", "Which fund categories are permitted?", CATS)
+    yield _choice("redeem", "How quickly must money come back when you redeem?", REDEEM)
+    yield Q("amcs", "Any fund houses to exclude? (names separated by commas, or “none”)", parse_list, quick=["None"],
+            ack=lambda v: f"{len(v)} fund house(s) excluded." if v else "None excluded.", hint="a comma-separated list or none")
+    yield _yn("ack", recap(a) + "\n\nAre you authorised to give this information, and do you acknowledge that the result is a draft "
+                    "shortlist from a mutual fund distributor, not investment advice, with no guaranteed returns or liquidity?")
+    yield _yn("consent", "Last one: do you consent to this information being used to prepare the shortlist?")
 
 
-def recap(a: dict, pol: dict, today: date) -> str:
-    L = ["Here is what I have so far:",
-         f"• You are {a.get('age')}, investing for {a.get('horizon')} years, with {a.get('dependants')} dependant(s).",
-         f"• Lump sum {_inr(a.get('lump', 0))}" + (f", plus {_inr(a['sip_amt'])} {a.get('sip_freq')}" if a.get("sip") else ", no regular investing") + ".",
-         f"• Emergency money {_inr(a.get('reserve', 0))}; needed within a year {_inr(a.get('near', 0))}; monthly dues {_inr(a.get('liab', 0))}."]
-    if a.get("need"):
-        L.append(f"• Monthly withdrawals: {_inr(a['need_amt'])} for {a['need_dur'] // 12 if a['need_dur'] % 12 == 0 else a['need_dur']} {'years' if a['need_dur'] % 12 == 0 else 'months'}.")
-    goals = [f"{a[f'g{i}_name']} {_inr(a[f'g{i}_amt'])} by {a[f'g{i}_when'][:7]}" for i in range(20) if f"g{i}_amt" in a] if a.get("has_goals") else []
-    L.append("• Goals: " + ("; ".join(goals) if goals else "none") + ".")
-    return "\n".join(L)
+def recap(a: dict) -> str:
+    pays = [f"{a[f'c{i}_name']} {_inr(a[f'c{i}_amt'])} ({a[f'c{i}_due'][:7]})" for i in range(30) if f"c{i}_amt" in a] if a.get("pays") else []
+    return "\n".join([
+        "Here is what I have:",
+        f"• {a.get('name')}: cash {_inr(a.get('cash', 0))}, minimum buffer {_inr(a.get('buffer', 0))}.",
+        f"• Monthly operating expenditure {_inr(a.get('opex', 0))}, net burn {_inr(a.get('burn', 0))}.",
+        "• Upcoming payments: " + ("; ".join(pays) if pays else "none") + ".",
+        f"• Horizon {a.get('horizon')} months, {a.get('appetite')} appetite, maximum NAV decline {a.get('decline')}%."])
 
 
 def current(a: dict, pol: dict, today: date) -> Q | None:
@@ -304,32 +299,26 @@ def current(a: dict, pol: dict, today: date) -> Q | None:
 
 # ---------------------------------------------------------------- payload
 def build_payload(a: dict, pol: dict, today: date) -> dict:
-    nm = _next_month(today)
-    p: dict = {"consent": bool(a["consent"]), "defaults_confirmed": bool(a["assume"]), "currency": "INR", "residence": "India",
-               "lump_sum": str(a["lump"]),
-               "recurring": ({"amount": str(a["sip_amt"]), "frequency": a["sip_freq"], "start_date": nm} if a.get("sip") else {"amount": "0"}),
-               "monthly_need": ({"amount": str(a["need_amt"]), "start_date": nm, "duration_months": a["need_dur"], "inflation_linked": bool(a["need_infl"]),
-                                 "other_income": str(a["need_other"])} if a.get("need") else {"amount": "0"}),
-               "suitability": {"age": a["age"], "horizon_years": a["horizon"], "loss_capacity": a["loss"], "income_stability": a["income"],
-                               "dependants": a["dependants"], "liabilities_monthly": str(a["liab"]), "emergency_reserve": str(a["reserve"]),
-                               "near_term_liquidity": str(a["near"]),
-                               "risk_answers": {q["id"]: int(a[q["id"]]) for q in pol["questionnaire"]["questions"]}}}
-    if a.get("tax") not in (None, "default"):
-        p["tax_slab_pct"] = a["tax"]
-    p["goals"] = [{"name": a[f"g{i}_name"], "target_amount": str(a[f"g{i}_amt"]), "target_date": a[f"g{i}_when"], "priority": a[f"g{i}_prio"],
-                   "amount_basis": "todays_money"} for i in range(30) if f"g{i}_amt" in a] if a.get("has_goals") else "none"
-    p["preserve"] = ({"amount": str(a["pres_amt"]), "date": a["pres_when"], "amount_basis": a["pres_basis"]} if a.get("pres") else "none")
-    p["holdings"] = [{"amfi_code": a[f"h{i}_code"], "value": str(a[f"h{i}_val"]), "committed_to_goals": str(a[f"h{i}_com"]),
-                      "locked": bool(a[f"h{i}_lock"])} for i in range(30) if f"h{i}_val" in a] if a.get("holds") else "none"
-    p["exclusions"] = ({"schemes": a["ex_schemes"], "amcs": a["ex_amcs"], "categories": a["ex_cats"]}
-                       if a.get("excl") and (a["ex_schemes"] or a["ex_amcs"] or a["ex_cats"]) else "none")
-    return p
+    return {
+        "consent": bool(a["consent"]), "acknowledged": bool(a["ack"]), "currency": "INR",
+        "company": {"name": a["name"], "pan": a["pan"], "entity_type": a["entity"]},
+        "onboarding": {k: True if a.get("onb_all") else bool(a.get(f"onb_{k}")) for k in ONBOARDING},
+        "treasury": {
+            "cash_balance": str(a["cash"]), "monthly_opex": str(a["opex"]), "monthly_net_burn": str(a["burn"]),
+            "min_cash_buffer": str(a["buffer"]),
+            "commitments": [{"kind": a[f"c{i}_kind"], "name": a[f"c{i}_name"], "amount": str(a[f"c{i}_amt"]), "due_date": a[f"c{i}_due"]}
+                            for i in range(30) if f"c{i}_due" in a] if a.get("pays") else "none",
+            "fundraising": {"amount": str(a["raise_amt"]), "expected_date": a["raise_when"]} if a.get("raise") else "none"},
+        "investment": {"horizon_months": a["horizon"], "risk_appetite": a["appetite"], "max_nav_decline_pct": a["decline"],
+                       "credit_preference": a["credit"], "permitted_categories": category_set(a["cats"], pol),
+                       "redemption_need": a["redeem"], "excluded_amcs": a["amcs"]},
+    }
 
 
 # ---------------------------------------------------------------- one conversational turn
-GREETING = ("Hi, I'm your Finio planning agent. I'll ask you a series of questions, one at a time, then build your plan, "
-            "explain it, and give you a report to download. You can answer in your own words (for example “50 lakh” or “in 10 years”), "
-            "type “back” to change the previous answer, or “restart” to begin again.")
+GREETING = ("Hi, I'm the Finio treasury assistant for a mutual fund distributor (not an investment adviser). I'll ask one question "
+            "at a time, then prepare a draft scheme shortlist, summarise it and give you the report. Answer in your own words "
+            "(for example “10 crore” or “18 months”), type “back” to change the previous answer, or “restart” to begin again.")
 
 
 def _view(q: Q) -> dict:
@@ -396,7 +385,7 @@ def turn(state: dict | None, message: str | None, action: str | None, pol: dict,
         if q is not None:
             msgs.append(q.text)
         else:
-            msgs.append("Thank you, that's everything. I'll work out your plan now.")
+            msgs.append("Thank you, that's everything. I'll prepare the shortlist now.")
         return reply()
     except Exception:
         return {"state": {"a": {}, "order": []}, "messages": ["Something went wrong with that answer, so let's start again.", GREETING],

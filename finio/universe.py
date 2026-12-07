@@ -1,11 +1,10 @@
-"""Fund eligibility (hard filters with reason codes) and the documented, versioned score."""
+"""Scheme eligibility (hard suitability filters with reason codes) and the documented, versioned score."""
 from __future__ import annotations
 
 import re
 from datetime import date
 from decimal import Decimal
 
-from .inputs import Exclusions
 from .money import ZERO, D, dec
 
 _NIL = re.compile(r"^[\W_]*(exit\s*load\s*[:\-]?)?[\W_]*(\(if applicable\))?[\W_]*nil\b", re.I)
@@ -31,32 +30,25 @@ def fund_code(s: dict) -> str:
     return s.get("amfi_code") or s.get("scheme_code") or s["scheme_id"]
 
 
-def _matches_exclusion(s: dict, bucket: str | None, ex: Exclusions, locked_codes: set[str]) -> str | None:
-    low = lambda xs: {x.strip().lower() for x in xs}
-    ids = {str(s.get(k)).lower() for k in ("amfi_code", "scheme_code", "isin") if s.get(k)}
-    if ids & low(ex.schemes) or fund_code(s).lower() in locked_codes:
-        return "user_excluded_scheme"
-    if (s.get("amc_name") or "").lower() in low(ex.amcs) or (s.get("amc_code") or "").lower() in low(ex.amcs):
-        return "user_excluded_amc"
-    cats = low(ex.categories)
-    if bucket in cats or (s.get("sub_category") or "").lower() in cats:
-        return "user_excluded_category"
-    return None
+def exit_days(tiers) -> int:
+    return max([d for d, p in tiers or [] if p > 0] or [0])
 
 
-def evaluate_scheme(s: dict, policy: dict, asof: date, ex: Exclusions, locked_codes: set[str]) -> dict:
+def evaluate_scheme(s: dict, policy: dict, asof: date, limits: dict) -> dict:
+    """limits: {permitted: set, max_decline: fraction, excluded_amcs: set, empanelled: set | None}"""
     reasons: list[str] = []
     flags: list[str] = []
-    bucket = policy["subcategory_to_bucket"].get(s.get("sub_category") or "")
-    out = {"code": fund_code(s), "name": s.get("name"), "bucket": bucket, "reasons": reasons, "flags": flags,
-           "exit_tiers": None}
-
-    if bucket is None:
-        reasons.append("category_not_in_v1_universe")
+    by_sub = {v["subcategory"]: k for k, v in policy["categories"].items()}
+    cat = by_sub.get(s.get("sub_category") or "")
+    out = {"code": fund_code(s), "name": s.get("name"), "category": cat, "reasons": reasons, "flags": flags, "exit_tiers": None}
+    if cat is None:
+        reasons.append("category_not_in_corporate_universe")
         out["eligible"] = False
         return out
+    if cat not in limits["permitted"]:
+        reasons.append("category_not_permitted_by_client_policy")
     if s.get("plan_type") not in policy["allowed_plan_types"]:
-        reasons.append("plan_type_not_allowed")
+        reasons.append("not_a_regular_plan")
     if s.get("option_type") not in policy["allowed_options"]:
         reasons.append("option_not_allowed")
     if not s.get("is_active"):
@@ -65,20 +57,19 @@ def evaluate_scheme(s: dict, policy: dict, asof: date, ex: Exclusions, locked_co
         reasons.append("source_marked_stale")
     if not s.get("purchase_allowed"):
         reasons.append("purchase_not_allowed")
+    amc = {str(s.get("amc_name") or "").lower(), str(s.get("amc_code") or "").lower()} - {""}
+    if amc & limits["excluded_amcs"]:
+        reasons.append("client_excluded_amc")
+    if limits.get("empanelled") is not None and not amc & limits["empanelled"]:
+        reasons.append("amc_not_empanelled")
 
-    ex_reason = _matches_exclusion(s, bucket, ex, locked_codes)
-    if ex_reason:
-        reasons.append(ex_reason)
-
-    fr = policy["freshness"]
     nav_date = date.fromisoformat(s["nav_date"]) if s.get("nav_date") else None
     if nav_date is None:
         reasons.append("nav_missing")
-    elif (asof - nav_date).days > fr["max_nav_age_days"]:
+    elif (asof - nav_date).days > policy["freshness"]["max_nav_age_days"]:
         reasons.append("stale_nav")
-
     for f, code in (("expense_ratio", "expense_ratio_missing"), ("min_lumpsum", "min_purchase_missing"),
-                    ("risk_level", "risk_level_missing")):
+                    ("riskometer", "riskometer_missing")):
         if s.get(f) in (None, ""):
             reasons.append(code)
 
@@ -87,7 +78,7 @@ def evaluate_scheme(s: dict, policy: dict, asof: date, ex: Exclusions, locked_co
         if policy["data"]["lock_in_missing"] == "block":
             reasons.append("lock_in_missing")
         else:
-            flags.append("lock_in_not_in_source_assumed_none (policy fallback; needs approval)")
+            flags.append("lock_in_not_in_source_assumed_none")
     elif dec(lock) > 0:
         reasons.append("lock_in_scheme")
 
@@ -95,13 +86,13 @@ def evaluate_scheme(s: dict, policy: dict, asof: date, ex: Exclusions, locked_co
     out["exit_tiers"] = tiers
     if tiers is None:
         reasons.append("exit_load_unparseable_or_missing")
-    else:
-        max_days = max([d for d, p in tiers if p > 0] or [0])
-        if max_days > policy["exit_load_max_days"][bucket]:
-            reasons.append("exit_load_period_exceeds_bucket_limit")
+    elif exit_days(tiers) > policy["categories"][cat]["max_exit_load_days"]:
+        reasons.append("exit_load_period_exceeds_category_limit")
 
-    if (s.get("history_months") or 0) < policy["data"]["min_history_months"] or s.get("vol_3y") is None:
+    if (s.get("history_months") or 0) < policy["data"]["min_history_months"] or s.get("maxdd_3y") is None:
         reasons.append("insufficient_nav_history")
+    elif dec(s["maxdd_3y"]) > limits["max_decline"]:
+        reasons.append("nav_decline_above_client_limit")
 
     aum = s.get("aum")
     if aum in (None, ""):
@@ -133,21 +124,26 @@ def _pct_ranks(vals: list[Decimal | None], higher_better: bool) -> list[Decimal]
     return out
 
 
-def score_bucket(funds: list[dict], policy: dict) -> list[dict]:
-    """Percentile-rank score within the bucket. Deterministic: ties break on scheme code."""
+# factor -> (source field, higher is better). Commission is deliberately absent: it must not influence ranking.
+FACTORS = {"duration": ("vol_3y", False), "concentration": ("top10_pct", False), "risk_adjusted": ("sharpe_3y", True),
+           "expense_ratio": ("expense_ratio", False), "manager": ("manager_years", True), "aum": ("aum", True),
+           "exit_load": ("exit_days", False)}
+
+
+def score_category(funds: list[dict], policy: dict) -> list[dict]:
+    """Percentile rank within one category (like-for-like) over the factors that have data. Ties break on code."""
     if not funds:
         return []
     w = {k: D(v) for k, v in policy["scoring"]["weights"].items()}
-    spec = {"vol_3y": False, "maxdd_3y": False, "worst_12m": True, "expense_ratio": False, "aum": True}
-    comp = {}
-    for k, hb in spec.items():
-        vals = [None if f.get(k) in (None, "") else dec(f[k]) for f in funds]
-        comp[k] = _pct_ranks(vals, hb)
+    used = [k for k in FACTORS if k not in policy["scoring"]["unavailable"]]
+    total_w = sum((w[k] for k in used), ZERO)
+    comp = {k: _pct_ranks([None if f.get(FACTORS[k][0]) in (None, "") else dec(f[FACTORS[k][0]]) for f in funds],
+                          FACTORS[k][1]) for k in used}
     scored = []
     for i, f in enumerate(funds):
-        parts = {k: comp[k][i] for k in spec}
-        total = sum((w[k] * parts[k] for k in spec), ZERO)
-        scored.append({**f, "score": total.quantize(D("0.0001")), "score_parts": {k: v.quantize(D("0.0001")) for k, v in parts.items()},
-                       "score_version": policy["scoring"]["version"]})
+        parts = {k: comp[k][i].quantize(D("0.0001")) for k in used}
+        missing = [k for k in used if f.get(FACTORS[k][0]) in (None, "")]
+        score = (sum((w[k] * comp[k][i] for k in used), ZERO) / total_w).quantize(D("0.0001"))
+        scored.append({**f, "score": score, "score_parts": parts, "factors_missing": missing})
     scored.sort(key=lambda x: (-x["score"], fund_code(x)))
     return scored

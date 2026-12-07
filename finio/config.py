@@ -23,10 +23,15 @@ def get(name: str, default: str | None = None) -> str | None:
     return os.environ.get(name, default)
 
 
-def api_keys() -> dict[str, str]:
+ROLES = ("preparer", "reviewer", "approver")
+
+
+def users() -> dict[str, dict]:
+    """API_KEYS entries are key:user[:role[:organisation]]. Role defaults to preparer."""
     out = {}
-    for pair in (get("API_KEYS") or "").split(","):
-        if ":" in pair:
-            k, u = pair.split(":", 1)
-            out[k.strip()] = u.strip()
+    for item in (get("API_KEYS") or "").split(","):
+        p = [x.strip() for x in item.split(":")]
+        if len(p) >= 2 and p[0] and p[1]:
+            role = p[2] if len(p) > 2 and p[2] in ROLES else "preparer"
+            out[p[0]] = {"user": p[1], "role": role, "org": p[3] if len(p) > 3 and p[3] else "default"}
     return out

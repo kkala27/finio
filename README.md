@@ -1,38 +1,87 @@
-# Finio AI — Mutual Fund Portfolio Recommendation Engine (V1)
+# Finio Treasury: corporate mutual fund shortlisting (draft)
 
-Deterministic, auditable engine: validated inputs -> monthly cash-flow ledger -> risk profile -> base/adverse
-feasibility (with funding-gap solver) -> category allocation -> fund eligibility/scoring -> constraint checks.
-AI never overrides rules; explanations are templated from validated results.
+A decision-support tool for a mutual fund distributor working with corporate treasuries. It is not an investment
+adviser, it places no orders, and it guarantees nothing. Rules produce the shortlist; AI only explains it.
 
-## Layout
-- `finio/engine.py` pipeline · `cashflow.py` ledger · `feasibility.py` scenarios + gap solver · `risk.py`
-- `universe.py` eligibility + score · `allocation.py` construction + final constraints · `policy.py` **draft** policy bundle
-- `snapshot.py` reads the Finio Supabase DB **read-only** and pins a snapshot · `store.py` engine-owned local tables
-- `api.py` FastAPI · `report.py` downloadable HTML summary
+**Full documentation:** [docs/Finio_Treasury_Documentation.pdf](docs/Finio_Treasury_Documentation.pdf) covers the user
+inputs, engine rules, scoring, role of AI, data storage and the API with sample requests and responses.
+
+## What changed in 2.0 (corporate)
+- The retail planner (age, goals, SIP, cash-flow projections) was replaced by a corporate treasury shortlist.
+- New cash horizon ladder, regular-plan-only screening and like-for-like scoring that ignores commission.
+- New roles with maker-checker review and approval, execution record, monitoring, disclosures and release conditions.
+- AI text is checked for figures and guarantee or adviser claims; the company name and PAN are not sent to it.
+- Records created by the retail version are not shown in this one.
+
+## Six stages
+1. Corporate onboarding (checklist, authorised acknowledgement)
+2. Treasury requirement assessment (cash ladder; payments due within 30 days stay in the bank)
+3. Product suitability mapping (horizon, risk appetite and permitted categories)
+4. Scheme shortlisting (regular growth plans, hard filters, like-for-like score, disclosures)
+5. Client approval and execution (qualified review, authorised signatory, ARN-tagged transaction *recorded*)
+6. Portfolio monitoring (data changes, review date, runway)
+
+## Setup
+Needs macOS or Linux with Python 3.13 and PostgreSQL. Ollama is optional. Create `.env` with at least:
+
+    SOURCE_DATABASE_URL=postgresql+psycopg://USER:PASSWORD@HOST:5432/DBNAME   # fund data, only read
+    ENGINE_DATABASE_URL=postgresql+psycopg://localhost/finio                  # records
+    API_KEYS=KEY1:user1:preparer:acme,KEY2:user2:reviewer:dist,KEY3:user3:approver:acme
+    APP_ENV=local
+
+Use long random keys. `./start.sh` creates the virtual environment and local databases if they are missing.
 
 ## Run
-    .venv/bin/python scripts/build_snapshot.py     # pin fund data (read-only on source DB) into local Postgres
-    .venv/bin/python scripts/demo_run.py           # sample run on real data
-    .venv/bin/uvicorn finio.api:app --port 5500    # API (X-API-Key header, see .env API_KEYS)
-    .venv/bin/python -m pytest tests               # acceptance suites
+    ./start.sh                               # http://localhost:5500
+    .venv/bin/python -m pytest tests
+    .venv/bin/python scripts/e2e_real.py     # check against live fund data
 
-## Before production
-Policy values are placeholders (`status: draft`); with `APP_ENV=prod` the engine refuses to run until a bundle with
-`status: approved` is deployed. Approve: questionnaire, universe, assumptions, adverse scenario, reserve policy,
-limits, scoring weights, freshness thresholds, tax treatment, rounding tolerance, lock-in fallback.
+Fund data is read straight from SOURCE_DATABASE_URL (read-only), cached SNAPSHOT_TTL_SECONDS (600), and each pull is
+saved locally so a record can be audited later.
 
-## Optional local AI (free, open source, via Ollama)
-Adds (1) a plain-language summary and (2) verified gap-closing options. It never changes engine numbers:
-every number in the AI text must appear in the facts supplied, and every AI-proposed option is re-run through
-the full engine; unverifiable output is dropped and standard text / the engine's own solver is used instead.
+## Configuration (`.env`, never commit it)
+| Variable | Meaning |
+|---|---|
+| `API_KEYS` | `key:user:role:organisation`, comma separated. Roles: `preparer`, `reviewer`, `approver` |
+| `DISTRIBUTOR_NAME`, `DISTRIBUTOR_ARN`, `DISTRIBUTOR_EUIN` | Registered identity. Shown as NOT CONFIGURED until set |
+| `EMPANELLED_AMCS` | Comma separated AMC names or codes; others are excluded once set |
+| `COMMISSION_FILE` | CSV with `amfi_code,trail_pct`. Used for disclosure only, never for ranking |
+| `AI_ENABLED`, `AI_MODEL`, `AI_BASE_URL` | Optional local model (Ollama, `qwen2.5:7b-instruct`) |
+| `APP_ENV=prod` | Refuses a draft policy, blocks release while any condition is open, hides local demo keys |
 
-    brew install ollama && ollama serve        # or open the Ollama app
-    ollama pull qwen2.5:7b-instruct            # ~4.7 GB; fits easily in 18 GB RAM
+Maker-checker: the reviewer cannot be the preparer, and the signatory cannot be the preparer or reviewer.
+Preparers and signatories see their organisation's records; reviewers see all. On your own machine (not prod) the page
+offers a role switcher so one person can walk through the flow.
 
-Env (optional, in `.env`): `AI_MODEL=qwen2.5:7b-instruct`, `AI_BASE_URL=http://localhost:11434`, `AI_ENABLED=false` to switch off.
+## Code
+`finio/`: `engine.py` pipeline, `inputs.py` validation, `ladder.py` cash ladder, `universe.py` filters and score,
+`policy.py` **draft** rules, `disclosures.py`, `workflow.py` stages and approvals, `snapshot.py` fund data,
+`store.py` tables, `api.py`, `ai.py`, `agent.py` chat, `intake.py` Ask Agent, `report.py`, `static/index.html` UI.
 
-## Data source
-The app reads fund data straight from the source Postgres (SOURCE_DATABASE_URL, read-only). The pull takes ~15s, so it is reused for SNAPSHOT_TTL_SECONDS (default 600). Each pull is saved in the local engine DB so recommendations stay reproducible/auditable; if the source is unreachable the last saved copy is used and a message says so.
+## API
+Send `X-API-Key` on all data endpoints. Details and samples are in the PDF; `/docs` serves the live schema.
 
-## Chat about a recommendation
-`POST /recommendations/{id}/chat` ({"message", "history"}) powers the "Ask about this recommendation" card. A local-model agent (Ollama) starts with the inputs and plan in context and may call read-only tools: get_plan_details, get_scheme, why_excluded, what_if (re-runs the real engine, never saved). Numbers in the final answer must appear in the context/tool results, else it retries once and then shows the raw engine findings. Needs Ollama; without it the card says so.
+| Method and path | Role | Purpose |
+|---|---|---|
+| `GET /health`, `/planning-defaults`, `/ui-config` | open | Health, form options, local demo keys |
+| `POST /recommendations` | preparer | Create a shortlist |
+| `GET /recommendations`, `/recommendations/{id}` | any | List and read records |
+| `POST /recommendations/{id}/review` | reviewer | Qualified review |
+| `POST /recommendations/{id}/approve` | approver | Client approval |
+| `POST /recommendations/{id}/execution` | preparer, approver | Record the transaction |
+| `GET /recommendations/{id}/monitor`, `/report` | any | Monitoring check, HTML report |
+| `POST /recommendations/{id}/explain`, `/chat` | any | AI summary and questions |
+| `POST /intake/turn` | any | Ask Agent step |
+| `DELETE /me/data` | any | Erase own drafts |
+
+## Not covered yet
+- **Policy is a draft** (`finio/policy.py`): category mapping, limits and weights need compliance approval.
+- **Half the scoring weight has no data**: credit quality, liquidity and manager track record are not scored and the
+  reviewer must check them. Duration uses 3-year NAV volatility as a stand-in.
+- Credit preference "high quality" and "as per policy" behave the same; only "government securities only" filters.
+  Monthly operating expenditure is recorded but not used. Redemption need only adds a warning for "same day".
+- No commission data, AMC empanelment list or distributor identity is supplied.
+- No KYC verification, document upload, e-signature, transaction platform link or scheduled alerts: onboarding is a
+  self-declared checklist and monitoring runs when opened.
+- Records are never auto-deleted once in review; set up backups and retention (policy says 8 years) before use.
+- The regulatory requirements themselves have not been independently verified. Get a legal opinion before use.

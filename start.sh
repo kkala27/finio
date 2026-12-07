@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts the Finio planner: checks Postgres, venv, .env and fund data, then runs the app and opens the browser.
+# Starts Finio Treasury: checks Postgres, venv, .env and fund data, then runs the app and opens the browser.
 # Usage: ./start.sh            start the app
 #        ./start.sh --refresh  re-pull fund data from the source DB first
 #        PORT=5600 ./start.sh  use another port
@@ -45,9 +45,9 @@ fi
 
 say "Checking optional local AI (Ollama)"
 if curl -s --max-time 2 localhost:11434/api/tags >/dev/null 2>&1; then
-  echo "Ollama is running: AI summaries and suggestions are on."
+  echo "Ollama is running: AI summaries and chat are on."
 else
-  echo "Ollama is not running: the app will use standard summaries and engine-solver suggestions."
+  echo "Ollama is not running: the app will use standard summaries; chat is unavailable."
   echo "(To enable AI: brew install ollama && brew services start ollama && ollama pull qwen2.5:7b-instruct)"
 fi
 

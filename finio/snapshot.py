@@ -49,7 +49,7 @@ def build_snapshot(asof: date | None = None) -> dict:
             select s.id, s.isin, s.scheme_code, s.amfi_code, s.scheme_name, s.plan_type, s.option_type,
                    s.sub_category, s.risk_level, s.expense_ratio, s.exit_load, s.lock_in_period,
                    s.min_lumpsum_amount, s.min_sip_amount, s.aum, s.aum_date, s.is_active, s.is_stale,
-                   s.purchase_allowed, s.updated_at, f.amc_code, f.name as amc_name
+                   s.purchase_allowed, s.updated_at, f.amc_code, f.name as amc_name, f.website_url as amc_website
             from fund_schemes s left join fund_houses f on f.id = s.fund_house_id""")).mappings().all()
         datasets.append({"name": "fund_schemes", "source": "finio_db.fund_schemes", "status": "ok",
                          "rows": len(rows), "retrieved_at": retrieved,
@@ -67,6 +67,16 @@ def build_snapshot(asof: date | None = None) -> dict:
             for sid, d, v in res:
                 nav.setdefault(sid, []).append((d, float(v)))
         newest = max((p[-1][0] for p in nav.values() if p), default=None)
+        top10 = {r[0]: (r[1], r[2]) for r in c.execute(text("""
+            select scheme_id, sum(weight_percent), max(last_updated_at) from (
+                select scheme_id, weight_percent, last_updated_at,
+                       row_number() over (partition by scheme_id order by weight_percent desc) rn from holdings) t
+            where rn <= 10 group by scheme_id"""))}
+        sharpe = dict(c.execute(text("select scheme_id, max(sharpe_ratio) from fund_risk_measures where period_years = 3 group by scheme_id")).all())
+        riskometer = dict(c.execute(text("select fund_scheme_id, riskometer_scheme from fund_performance")).all())
+        for name, found in (("holdings", top10), ("fund_risk_measures", sharpe), ("fund_performance", riskometer)):
+            datasets.append({"name": name, "source": f"finio_db.{name}", "status": "ok", "schemes": len(found), "retrieved_at": retrieved,
+                             "max_effective_date": max((v[1] for v in found.values() if v[1]), default=None) if name == "holdings" else None})
         datasets.append({"name": "nav_history", "source": "finio_db.nav_history (month-end)", "status": "ok",
                          "schemes": len(nav), "retrieved_at": retrieved, "max_effective_date": newest})
 
@@ -85,6 +95,10 @@ def build_snapshot(asof: date | None = None) -> dict:
             "aum": None if r["aum"] is None else str(r["aum"]), "aum_date": r["aum_date"],
             "is_active": bool(r["is_active"]), "is_stale": bool(r["is_stale"]), "purchase_allowed": bool(r["purchase_allowed"]),
             "nav_date": last[0], "nav": None if last[1] is None else str(last[1]),
+            "amc_website": r["amc_website"], "riskometer": riskometer.get(r["id"]) or r["risk_level"],
+            "top10_pct": str(top10[r["id"]][0]) if r["id"] in top10 and top10[r["id"]][0] is not None else None,
+            "holdings_date": str(top10[r["id"]][1])[:10] if r["id"] in top10 and top10[r["id"]][1] else None,
+            "sharpe_3y": str(sharpe[r["id"]]) if sharpe.get(r["id"]) is not None else None,
             **m,
             "source": {"system": "finio_db", "tables": ["fund_schemes", "fund_houses", "nav_history"],
                        "retrieved_at": retrieved},
@@ -93,5 +107,5 @@ def build_snapshot(asof: date | None = None) -> dict:
     snap = {"asof": (asof or newest or date.today()).isoformat(), "retrieved_at": retrieved,
             "quality": quality, "datasets": datasets, "schemes": schemes}
     snap["snapshot_id"] = "snap_" + canonical_hash([snap["asof"], datasets[0]["rows"], datasets[1]["schemes"],
-                                                    [(s["scheme_id"], s["nav_date"], s["nav"]) for s in schemes]])[:16]
+                                                    [(s["scheme_id"], s["nav_date"], s["nav"], s["riskometer"], s["top10_pct"], s["sharpe_3y"]) for s in schemes]])[:16]
     return jsonable(snap)

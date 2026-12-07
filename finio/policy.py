@@ -1,137 +1,75 @@
-"""Versioned policy bundle.
+"""Versioned corporate treasury policy bundle.
 
-EVERY VALUE BELOW IS A DRAFT PLACEHOLDER. Engineering does not set financial policy: product and
-domain owners must approve the questionnaire, universe, assumptions, scenarios, limits, weights,
-thresholds, tax treatment and rounding tolerance, then flip `status` to "approved" in a new version.
-The engine labels every result with this version and status.
+DRAFT: the framework document calls its mapping and weights illustrative proposals, not regulator-approved.
+Compliance owners must approve every value, then flip `status` to "approved" in a new version.
 """
 from __future__ import annotations
 
 from .money import canonical_hash
 
-# Ladder from lowest to highest risk. Spill-over on capacity shortfalls only moves DOWN this ladder.
-BUCKETS = ["liquid", "short_debt", "core_debt", "duration_debt",
-           "hybrid_conservative", "hybrid_growth", "equity"]
-
 POLICY: dict = {
-    "version": "draft-0.1",
+    "version": "corp-draft-1",
     "status": "draft",
     "rounding_tolerance": "0.0001",
-    "allowed_plan_types": ["direct", "regular"],
+    "allowed_plan_types": ["regular"],          # MFD capacity: direct plans are out of scope
     "allowed_options": ["growth"],
-
-    "questionnaire": {
-        "version": "q-draft-1",
-        "scale": "1 (most cautious) to 5 (most aggressive)",
-        "questions": [
-            {"id": "q1", "text": "How would you react if your portfolio fell 15% in three months?"},
-            {"id": "q2", "text": "How much of your wealth would this portfolio represent?"},
-            {"id": "q3", "text": "How familiar are you with market-linked investments?"},
-            {"id": "q4", "text": "How important is it to avoid any loss of capital?"},
-            {"id": "q5", "text": "How long could you leave money untouched without needing it?"},
-            {"id": "q6", "text": "What matters more: stable returns or higher growth with swings?"},
-        ],
-        # total score (6-30) -> level 1..5 ; <=t[0] -> 1, <=t[1] -> 2 ...
-        "level_thresholds": [12, 16, 21, 26],
+    "categories": {
+        "overnight":           {"label": "Overnight",            "subcategory": "Debt Scheme - Overnight Fund",            "max_exit_load_days": 0},
+        "liquid":              {"label": "Liquid",               "subcategory": "Debt Scheme - Liquid Fund",               "max_exit_load_days": 7},
+        "ultra_short":         {"label": "Ultra short duration", "subcategory": "Debt Scheme - Ultra Short Duration Fund", "max_exit_load_days": 30},
+        "low_duration":        {"label": "Low duration",         "subcategory": "Debt Scheme - Low Duration Fund",         "max_exit_load_days": 90},
+        "money_market":        {"label": "Money market",         "subcategory": "Debt Scheme - Money Market Fund",         "max_exit_load_days": 30},
+        "short_duration":      {"label": "Short duration",       "subcategory": "Debt Scheme - Short Duration Fund",       "max_exit_load_days": 180},
+        "corporate_bond":      {"label": "Corporate bond",       "subcategory": "Debt Scheme - Corporate Bond Fund",       "max_exit_load_days": 365},
+        "banking_psu":         {"label": "Banking and PSU",      "subcategory": "Debt Scheme - Banking and PSU Fund",      "max_exit_load_days": 365},
+        "gilt":                {"label": "Gilt",                 "subcategory": "Debt Scheme - Gilt Fund",                 "max_exit_load_days": 365},
+        "conservative_hybrid": {"label": "Conservative hybrid",  "subcategory": "Hybrid Scheme - Conservative Hybrid Fund", "max_exit_load_days": 365},
     },
-    "risk_caps": {
-        "loss_capacity": {"low": 2, "medium": 4, "high": 5},
-        "income_stability": {"low": 2, "medium": 4, "high": 5},
-        "dependants_ge_3": 3,
-        "age": [[70, 2], [60, 3]],            # age >= first -> cap second (first match)
-        "horizon_years": [[1, 1], [3, 2], [5, 3], [7, 4]],  # horizon <= first -> cap second; else 5
+    "sovereign_categories": ["overnight", "gilt"],
+    # Cash horizon ladder (framework section 4). Order is shortest first.
+    "ladder": [
+        {"key": "d1_7",   "label": "1 to 7 days",       "max_days": 7},
+        {"key": "d7_30",  "label": "7 to 30 days",      "max_days": 30},
+        {"key": "m1_3",   "label": "1 to 3 months",     "max_days": 91},
+        {"key": "m3_6",   "label": "3 to 6 months",     "max_days": 183},
+        {"key": "m6_12",  "label": "6 to 12 months",    "max_days": 365},
+        {"key": "y1_3",   "label": "1 to 3 years",      "max_days": 1095},
+        {"key": "long",   "label": "Long-term surplus", "max_days": None},
+    ],
+    "preference": {   # first permitted category with eligible schemes wins
+        "d1_7":  {"conservative": ["overnight"], "moderate": ["overnight"], "aggressive": ["overnight"]},
+        "d7_30": {"conservative": ["overnight", "liquid"], "moderate": ["liquid", "overnight"], "aggressive": ["liquid", "overnight"]},
+        "m1_3":  {"conservative": ["liquid"], "moderate": ["liquid"], "aggressive": ["liquid"]},
+        "m3_6":  {"conservative": ["liquid", "ultra_short"], "moderate": ["ultra_short", "liquid"], "aggressive": ["ultra_short", "liquid"]},
+        "m6_12": {"conservative": ["ultra_short", "low_duration"], "moderate": ["low_duration", "ultra_short"], "aggressive": ["low_duration", "ultra_short"]},
+        "y1_3":  {"conservative": ["money_market", "low_duration"], "moderate": ["money_market", "short_duration", "low_duration"], "aggressive": ["short_duration", "money_market", "low_duration"]},
+        "long":  {"conservative": ["money_market"], "moderate": ["corporate_bond", "banking_psu", "gilt", "money_market"], "aggressive": ["conservative_hybrid", "corporate_bond", "banking_psu", "money_market"]},
     },
-
-    "subcategory_to_bucket": {
-        "Debt Scheme - Liquid Fund": "liquid",
-        "Debt Scheme - Overnight Fund": "liquid",
-        "Debt Scheme - Ultra Short Duration Fund": "short_debt",
-        "Debt Scheme - Low Duration Fund": "short_debt",
-        "Debt Scheme - Money Market Fund": "short_debt",
-        "Debt Scheme - Short Duration Fund": "short_debt",
-        "Debt Scheme - Floater Fund": "short_debt",
-        "Debt Scheme - Corporate Bond Fund": "core_debt",
-        "Debt Scheme - Banking and PSU Fund": "core_debt",
-        "Debt Scheme - Medium Duration Fund": "core_debt",
-        "Debt Scheme - Gilt Fund": "duration_debt",
-        "Debt Scheme - Gilt Fund with 10 year constant duration": "duration_debt",
-        "Debt Scheme - Medium to Long Duration Fund": "duration_debt",
-        "Debt Scheme - Long Duration Fund": "duration_debt",
-        "Debt Scheme - Dynamic Bond": "duration_debt",
-        "Hybrid Scheme - Conservative Hybrid Fund": "hybrid_conservative",
-        "Hybrid Scheme - Aggressive Hybrid Fund": "hybrid_growth",
-        "Hybrid Scheme - Dynamic Asset Allocation or Balanced Advantage": "hybrid_growth",
-        "Hybrid Scheme - Multi Asset Allocation": "hybrid_growth",
-        "Hybrid Scheme - Balanced Hybrid Fund": "hybrid_growth",
-        "Equity Scheme - Large Cap Fund": "equity",
-        "Equity Scheme - Flexi Cap Fund": "equity",
-        "Equity Scheme - Focused Fund": "equity",
-        "Equity Scheme - Dividend Yield Fund": "equity",
-        # Deliberately NOT in V1: index/FoF/ETF (mixed asset class), credit risk, sectoral/thematic,
-        # ELSS (lock-in), retirement/children's, overseas.
+    "committed_exclude_days": 30,   # payments due this soon stay in the bank
+    "shortlist": {"min": 2, "max": 4},
+    "limits": {"max_scheme_weight": "0.25", "max_amc_weight": "0.35"},
+    "freshness": {"max_nav_age_days": 7, "max_snapshot_age_days": 3, "snapshot_stale_action": "warn"},
+    "data": {"min_history_months": 36, "min_aum_cr": "500", "lock_in_missing": "assume_none_flagged", "aum_missing": "block"},
+    "scoring": {
+        "version": "corp-score-draft-1",
+        # framework section 5
+        "weights": {"credit_quality": "0.25", "liquidity": "0.20", "duration": "0.15", "concentration": "0.10",
+                    "risk_adjusted": "0.10", "expense_ratio": "0.05", "manager": "0.05", "aum": "0.05", "exit_load": "0.05"},
+        "labels": {"credit_quality": "Credit quality", "liquidity": "Liquidity", "duration": "Duration and interest-rate risk",
+                   "concentration": "Concentration", "risk_adjusted": "Risk-adjusted performance", "expense_ratio": "Expense ratio",
+                   "manager": "AMC / manager track record", "aum": "AUM and stability", "exit_load": "Exit load / redemption terms"},
+        # No source data: never estimated. The reviewer must check these by hand before release.
+        "unavailable": ["credit_quality", "liquidity", "manager"],
+        "proxies": {"duration": "3-year NAV volatility (duration data not available)",
+                    "concentration": "share of the 10 largest holdings",
+                    "risk_adjusted": "3-year Sharpe ratio"},
     },
-    "bucket_tax_class": {"liquid": "slab", "short_debt": "slab", "core_debt": "slab", "duration_debt": "slab",
-                         "hybrid_conservative": "slab", "hybrid_growth": "equity", "equity": "equity"},
-    "tax": {"equity_rate": "0.125", "default_slab_rate": "0.30",
-            "method": "Annual drag = rate x gross return; simplification, not a tax computation."},
-
-    # Gross (pre-expense, pre-tax) annual return assumptions per bucket.
-    "scenarios": {
-        "base": {"inflation": "0.05",
-                 "returns": {"liquid": "0.065", "short_debt": "0.070", "core_debt": "0.075",
-                             "duration_debt": "0.075", "hybrid_conservative": "0.085",
-                             "hybrid_growth": "0.100", "equity": "0.115"}},
-        "adverse": {"inflation": "0.065",
-                    "returns": {"liquid": "0.050", "short_debt": "0.050", "core_debt": "0.050",
-                                "duration_debt": "0.040", "hybrid_conservative": "0.045",
-                                "hybrid_growth": "0.055", "equity": "0.040"}},
-    },
-    "default_expense_ratio": {"liquid": "0.0020", "short_debt": "0.0050", "core_debt": "0.0060",
-                              "duration_debt": "0.0070", "hybrid_conservative": "0.0100",
-                              "hybrid_growth": "0.0120", "equity": "0.0130"},
-
-    # Growth-portion weights by effective risk level (reserve is carved out first).
-    "allocation_by_risk": {
-        "1": {"liquid": "0.20", "short_debt": "0.40", "core_debt": "0.40"},
-        "2": {"liquid": "0.10", "short_debt": "0.25", "core_debt": "0.35", "duration_debt": "0.15",
-              "hybrid_conservative": "0.15"},
-        "3": {"short_debt": "0.10", "core_debt": "0.25", "duration_debt": "0.15",
-              "hybrid_conservative": "0.20", "hybrid_growth": "0.20", "equity": "0.10"},
-        "4": {"core_debt": "0.15", "duration_debt": "0.10", "hybrid_conservative": "0.15",
-              "hybrid_growth": "0.30", "equity": "0.30"},
-        "5": {"core_debt": "0.10", "hybrid_conservative": "0.10", "hybrid_growth": "0.30", "equity": "0.50"},
-    },
-    "reserve": {
-        "months": 12,                                   # outflows due within N months are held in reserve
-        "split": {"liquid": "0.5", "short_debt": "0.5"},
-        "replenish_below_months": 6,
-        "replenish_rule": "If reserve covers fewer than 6 months of scheduled outflows, top it up from the "
-                          "growth bucket at the next review (sell the most over-weight growth category first).",
-    },
-    "limits": {"max_fund_weight": "0.25", "max_amc_weight": "0.35",
-               "min_funds_if_weight_at_least": "0.10", "min_funds": 2},
-    "freshness": {"max_nav_age_days": 7, "max_snapshot_age_days": 3,
-                  # "warn": use the snapshot, state its date; NAV age is judged against the snapshot date.
-                  # "block": refuse when the snapshot is older than max_snapshot_age_days (use in production).
-                  "snapshot_stale_action": "warn"},
-    "data": {"min_history_months": 36, "min_aum_cr": "100",
-             "lock_in_missing": "assume_none_flagged",    # or "block"
-             "aum_missing": "warn"},                      # or "block"
-    "exit_load_max_days": {"liquid": 7, "short_debt": 30, "core_debt": 365, "duration_debt": 365,
-                           "hybrid_conservative": 365, "hybrid_growth": 365, "equity": 365},
-    "scoring": {"version": "score-draft-1",
-                "weights": {"vol_3y": "0.25", "maxdd_3y": "0.20", "worst_12m": "0.20",
-                            "expense_ratio": "0.25", "aum": "0.10"},
-                "note": "Percentile rank within bucket. Recent returns alone are never used."},
-    "feasibility": {"adverse_required": True},
+    "monitoring": {"review_after_days": 90, "runway_alert_months": 12},
+    "retention_years": 8,
     "review_triggers": [
-        "Scheduled review every 12 months",
-        "Any bucket weight drifts more than 5 percentage points from target",
-        "Liquidity reserve falls below the replenishment threshold",
-        "A recommended scheme is closed, suspended, merged or its expense ratio changes materially",
-        "Any input changes (capital, cash need, goal amount or date, suitability answers)",
-        "A goal falls due within 12 months",
-        "Approved data or policy version changes",
+        "Quarterly suitability review", "Cash balance, burn or committed payments change materially",
+        "Runway falls below the alert level", "A shortlisted scheme's Riskometer, credit profile or expense ratio changes",
+        "Board investment policy or authorised signatories change",
     ],
 }
 

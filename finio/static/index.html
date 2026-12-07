@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Finio Portfolio Planner</title>
+<title>Finio Treasury</title>
 <style>
 :root{color-scheme:light;--bg:#f2f7fc;--card:#fff;--ink:#1b2a3a;--mute:#5d6f82;--line:#d9e6f2;--soft:#e9f1fa;--brand:#2f74b5;--brand-ink:#fff;--brand-soft:#e0edf9;
 --ok:#1b6b45;--okbg:#e1f3ea;--warn:#8a5a14;--warnbg:#fdf1db;--bad:#a43a3a;--badbg:#fbe9e9;--c1:#2f74b5;--c2:#e09a42;
@@ -120,13 +120,29 @@ details{margin:10px 0} summary{cursor:pointer;font-weight:600;color:var(--brand)
 .msg.rich{max-width:100%;width:100%;white-space:normal} .msg.rich h4{margin:10px 0 4px;font-size:14px} .msg.rich ul{margin:4px 0;padding-left:20px}
 .msg.rich .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .dots::after{content:'…';animation:blink 1s infinite} @keyframes blink{50%{opacity:.2}}
+.sop{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:16px 0 4px;padding:0;list-style:none}
+.sop li{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.35;color:var(--mute)}
+.sop li b{display:block;font-size:11px}.sop li.done{border-top-color:var(--ok);color:var(--ink)}.sop li.current{border-top-color:var(--brand);color:var(--ink);font-weight:600}
+.sop li.attention{border-top-color:var(--c2);color:var(--ink)}
+@media (max-width:640px){.sop{grid-template-columns:repeat(2,1fr)}}
+.progress{overflow-x:auto}@media (max-width:640px){.progress{grid-template-columns:repeat(6,1fr)}}
+.mfd{background:var(--brand-soft);color:var(--brand);font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;white-space:nowrap}
+.statement{font-size:13px;color:var(--mute);border-top:1px solid var(--line);margin:30px 0 0;padding:14px 0 30px}
+textarea{width:100%;margin-top:6px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;font-weight:400;min-height:80px}
+.checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:2px 16px}.checks .check{margin:7px 0;font-size:14px}
+.rec{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px;flex-wrap:wrap}
+select.role{width:auto;height:34px;margin:0;font-size:13px;background-color:var(--card)}
+select.role{background-position:calc(100% - 15px) 14px,calc(100% - 10px) 14px;padding:0 30px 0 10px}
+@media (max-width:640px){.top .wrap{flex-wrap:wrap;padding-top:8px;padding-bottom:8px}.topr{flex-wrap:wrap;justify-content:flex-start}}
 </style>
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <div class="logo"><i></i>Finio Planner</div>
+  <div class="logo"><i></i>Finio Treasury</div>
   <div class="topr">
+    <span class="mfd" title="Finio is used in a mutual fund distributor capacity. It is not a SEBI-registered Investment Adviser.">Mutual Fund Distributor</span>
     <span class="tag" id="policyTag" hidden></span>
+    <select class="role" id="role" aria-label="Signed-in role (local demo)" hidden></select>
     <details class="keybox" id="keybox"><summary>Access key</summary><div class="pop">
       <label class="field">API key<input id="apikey" type="password" autocomplete="off" placeholder="X-API-Key"></label>
       <small>Filled in automatically when you run the app on your own computer.</small></div></details>
@@ -134,121 +150,87 @@ details{margin:10px 0} summary{cursor:pointer;font-weight:600;color:var(--brand)
 </div></header>
 
 <main class="wrap">
-<div id="formView">
+<div id="homeView">
   <div class="intro">
-    <h1>Plan your mutual fund portfolio</h1>
-    <p>Answer a few questions about your money and goals. We first check the plan is affordable, then build a diversified portfolio and explain every choice. These are estimates, not guarantees.</p>
-    <div class="try-row"><button type="button" class="btn primary" id="askAgent">💬 Ask Agent to guide me</button><button type="button" class="btn sm" id="example">Fill with example answers</button></div>
+    <h1>Corporate treasury: mutual fund shortlisting</h1>
+    <p>An AI-powered treasury management platform for distributors. Cash is laid out by when it is needed, suitable regular plans are shortlisted by fixed rules, then a qualified reviewer and your authorised signatory decide. Returns and liquidity are not guaranteed.</p>
+    <div class="try-row" id="startRow"><button type="button" class="btn primary" id="askAgent">💬 Ask Agent to guide me</button><button type="button" class="btn sm" id="example">Fill with example answers</button></div>
   </div>
+  <ol class="sop" id="sopHome"></ol>
+  <div class="card" id="records"><h2 id="recTitle">Your shortlists</h2><div id="recList"><p class="mute">Loading…</p></div></div>
+
+  <div id="formWrap">
   <div id="stepof"></div>
   <nav class="progress" id="progress" aria-label="Progress"></nav>
-
   <form id="f" novalidate>
     <div id="formAlert"></div>
 
-    <!-- 1 -->
-    <section class="step" data-step="0" data-title="About you"><div class="card">
-      <h2>About you</h2><p>Helps us judge how much risk is sensible for you.</p>
+    <section class="step" data-step="0" data-title="Company"><div class="card">
+      <h2>Company</h2><p>Who the shortlist is for.</p>
       <div class="grid">
-        <label class="field">Your age <span class="req">*</span><input data-f="suitability.age" inputmode="numeric" placeholder="e.g. 35"></label>
-        <label class="field">People who depend on you<select data-f="suitability.dependants"><option value="">Select…</option><option value="0">None</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5 or more</option></select></label>
-        <label class="field">How steady is your income?<select data-f="suitability.income_stability"><option value="">Select…</option><option value="low">Variable or uncertain</option><option value="medium">Fairly steady</option><option value="high">Very stable</option></select></label>
-        <label class="field">If markets fall, can you afford the loss?<select data-f="suitability.loss_capacity"><option value="">Select…</option><option value="low">Low — can't take big drops</option><option value="medium">Medium — some drops OK</option><option value="high">High — can ride out drops</option></select></label>
-        <label class="field">How long will you invest?<select data-f="suitability.horizon_years"><option value="">Select…</option><option value="1">1 year</option><option value="2">2 years</option><option value="3">3 years</option><option value="5">5 years</option><option value="7">7 years</option><option value="10">10 years</option><option value="15">15 years</option><option value="20">20 years</option><option value="25">25 years</option><option value="30">30 years</option></select></label>
-        <label class="field">Country of residence<select data-f="residence"><option value="India" selected>India</option></select></label>
-        <label class="field">Income tax slab<select data-f="tax_slab_pct"><option value="">Not sure (use default)</option><option value="0">0%</option><option value="5">5%</option><option value="10">10%</option><option value="15">15%</option><option value="20">20%</option><option value="25">25%</option><option value="30">30%</option></select></label>
+        <label class="field">Registered name <span class="req">*</span><input data-f="company.name" placeholder="e.g. Acme Labs Private Limited"></label>
+        <label class="field">PAN <span class="req">*</span><input data-f="company.pan" maxlength="10" placeholder="AAAAA9999A" autocapitalize="characters"></label>
+        <label class="field">Entity type <span class="req">*</span><select data-f="company.entity_type"><option value="">Select…</option><option value="private_limited">Private limited company</option><option value="public_limited">Public limited company</option><option value="llp">LLP</option><option value="other">Other</option></select></label>
       </div>
+      <h3>Onboarding checklist</h3><p class="mute" style="margin:0 0 6px;font-size:14px">Tick what is already complete. Anything unticked is recorded as pending and blocks release in production.</p>
+      <div class="checks" id="onboarding"></div>
       <input type="hidden" data-f="currency" value="INR">
     </div></section>
 
-    <!-- 2 -->
-    <section class="step" data-step="1" data-title="Your money" hidden><div class="card">
-      <h2>Your money</h2><p>What you can invest now and what you can add over time.</p>
+    <section class="step" data-step="1" data-title="Cash position" hidden><div class="card">
+      <h2>Cash position</h2><p>All amounts in rupees. Enter 0 where there is none.</p>
       <div class="grid">
-        <label class="field">Amount you can invest today <span class="req">*</span><div class="money"><span>₹</span><input data-f="lump_sum" data-money inputmode="numeric" placeholder="e.g. 5,00,000"></div><span class="hint"></span></label>
-      </div>
-      <h3>Will you invest regularly (like a SIP)?</h3>
-      <div class="segwrap" id="seg_recurring" data-seg="recurring"><div class="seg" role="group"><button type="button" data-v="yes">Yes</button><button type="button" data-v="no">No</button></div></div>
-      <div class="panel" data-panel="recurring" data-when="yes" hidden><div class="grid">
-        <label class="field">Amount each time<div class="money"><span>₹</span><input data-f="recurring.amount" data-money inputmode="numeric" placeholder="e.g. 25,000"></div><span class="hint"></span></label>
-        <label class="field">How often<select data-f="recurring.frequency"><option value="monthly" selected>Every month</option><option value="quarterly">Every quarter</option><option value="yearly">Every year</option></select></label>
-        <label class="field">Starting from<select data-f="recurring.start_date" data-months="24"></select></label>
-      </div></div>
-      <h3>Money to keep aside</h3>
-      <div class="grid">
-        <label class="field">Emergency fund to keep untouched<div class="money"><span>₹</span><input data-f="suitability.emergency_reserve" data-money inputmode="numeric" placeholder="0 if none"></div><span class="hint"></span></label>
-        <label class="field">Money you'll need within a year<div class="money"><span>₹</span><input data-f="suitability.near_term_liquidity" data-money inputmode="numeric" placeholder="0 if none"></div><span class="hint"></span></label>
-        <label class="field">Loan EMIs and other monthly dues<div class="money"><span>₹</span><input data-f="suitability.liabilities_monthly" data-money inputmode="numeric" placeholder="0 if none"></div><span class="hint"></span></label>
+        <label class="field">Cash balance today <span class="req">*</span><div class="money"><span>₹</span><input data-f="treasury.cash_balance" data-money inputmode="numeric" placeholder="e.g. 10,00,00,000"></div><span class="hint"></span></label>
+        <label class="field">Monthly operating expenditure <span class="req">*</span><div class="money"><span>₹</span><input data-f="treasury.monthly_opex" data-money inputmode="numeric"></div><span class="hint"></span></label>
+        <label class="field">Monthly net burn <span class="req">*</span><small>0 if cash flow positive</small><div class="money"><span>₹</span><input data-f="treasury.monthly_net_burn" data-money inputmode="numeric"></div><span class="hint"></span></label>
+        <label class="field">Minimum bank buffer <span class="req">*</span><small>Never invested</small><div class="money"><span>₹</span><input data-f="treasury.min_cash_buffer" data-money inputmode="numeric"></div><span class="hint"></span></label>
       </div>
     </div></section>
 
-    <!-- 3 -->
-    <section class="step" data-step="2" data-title="Monthly income" hidden><div class="card">
-      <h2>Regular monthly withdrawals</h2><p>Do you plan to draw a monthly amount from this portfolio, for example to cover living costs?</p>
-      <div class="segwrap" id="seg_need" data-seg="need"><div class="seg" role="group"><button type="button" data-v="yes">Yes, I will</button><button type="button" data-v="no">No</button></div></div>
-      <div class="panel" data-panel="need" data-when="yes" hidden><div class="grid">
-        <label class="field">Amount you need each month<small>In today's money</small><div class="money"><span>₹</span><input data-f="monthly_need.amount" data-money inputmode="numeric" placeholder="e.g. 30,000"></div><span class="hint"></span></label>
-        <label class="field">Other income that covers part of it<small>Per month, optional</small><div class="money"><span>₹</span><input data-f="monthly_need.other_income" data-money inputmode="numeric" placeholder="0 if none"></div><span class="hint"></span></label>
-        <label class="field">Starting from<select data-f="monthly_need.start_date" data-months="36"></select></label>
-        <label class="field">For how long?<select data-f="monthly_need.duration_months"><option value="">Select…</option><option value="12">1 year</option><option value="24">2 years</option><option value="36">3 years</option><option value="60">5 years</option><option value="84">7 years</option><option value="120">10 years</option><option value="180">15 years</option><option value="240">20 years</option><option value="300">25 years</option><option value="360">30 years</option></select></label>
-        <label class="field">Will the amount rise with prices?<select data-f="monthly_need.inflation_linked"><option value="">Select…</option><option value="true">Yes, keep up with inflation</option><option value="false">No, stays the same</option></select></label>
+    <section class="step" data-step="2" data-title="Payments" hidden><div class="card">
+      <h2>Upcoming payments</h2><p>Tax and statutory dues, capital expenditure, debt repayments. Payments due within 30 days stay in the bank.</p>
+      <div class="segwrap" id="seg_commitments" data-seg="commitments"><div class="seg" role="group"><button type="button" data-v="add">There are payments</button><button type="button" data-v="none">None</button></div></div>
+      <div class="panel" data-panel="commitments" data-when="add" hidden><div id="pays"></div><button type="button" class="btn sm" id="addpay">+ Add a payment</button></div>
+      <h3>Expected fundraising?</h3><p class="mute" style="margin:0 0 10px;font-size:14px">Recorded and flagged, but never counted as cash until received.</p>
+      <div class="segwrap" id="seg_fundraising" data-seg="fundraising"><div class="seg" role="group"><button type="button" data-v="yes">Yes</button><button type="button" data-v="none">No</button></div></div>
+      <div class="panel" data-panel="fundraising" data-when="yes" hidden><div class="grid">
+        <label class="field">Amount expected<div class="money"><span>₹</span><input data-f="treasury.fundraising.amount" data-money inputmode="numeric"></div><span class="hint"></span></label>
+        <label class="field">Expected by<input type="date" data-f="treasury.fundraising.expected_date"></label>
       </div></div>
     </div></section>
 
-    <!-- 4 -->
-    <section class="step" data-step="3" data-title="Goals" hidden><div class="card">
-      <h2>Future goals</h2><p>Big expenses you want to be ready for, like a child's education or a home.</p>
-      <div class="segwrap" id="seg_goals" data-seg="goals"><div class="seg" role="group"><button type="button" data-v="add">I have goals</button><button type="button" data-v="none">No goals</button></div></div>
-      <div class="panel" data-panel="goals" data-when="add" hidden><div id="goals"></div><button type="button" class="btn sm" id="addgoal">+ Add a goal</button></div>
-      <h3>Keep some capital safe?</h3>
-      <p class="mute" style="margin:0 0 10px;font-size:14px">For example, you want at least a certain amount left by a certain date.</p>
-      <div class="segwrap" id="seg_preserve" data-seg="preserve"><div class="seg" role="group"><button type="button" data-v="yes">Yes</button><button type="button" data-v="none">No</button></div></div>
-      <div class="panel" data-panel="preserve" data-when="yes" hidden><div class="grid">
-        <label class="field">Minimum amount to keep<div class="money"><span>₹</span><input data-f="preserve.amount" data-money inputmode="numeric"></div><span class="hint"></span></label>
-        <label class="field">By when<span class="dp" data-dp="preserve.date"></span></label>
-        <label class="field">That amount is in<select data-f="preserve.amount_basis"><option value="">Select…</option><option value="todays_money">Today's money</option><option value="future_money">Future money</option></select></label>
-      </div></div>
+    <section class="step" data-step="3" data-title="Policy" hidden><div class="card">
+      <h2>Investment policy</h2><p>Take these from your board-approved policy. They act as hard filters.</p>
+      <div class="grid">
+        <label class="field">Planning horizon <span class="req">*</span><select data-f="investment.horizon_months"><option value="">Select…</option><option value="1">1 month</option><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option><option value="18">18 months</option><option value="24">2 years</option><option value="36">3 years</option><option value="60">5 years</option></select></label>
+        <label class="field">Risk appetite <span class="req">*</span><select data-f="investment.risk_appetite"><option value="">Select…</option><option value="conservative">Conservative</option><option value="moderate">Moderate</option><option value="aggressive">Aggressive</option></select></label>
+        <label class="field">Largest acceptable NAV decline <span class="req">*</span><select data-f="investment.max_nav_decline_pct"><option value="">Select…</option><option value="0">None</option><option value="0.5">0.5%</option><option value="1">1%</option><option value="2">2%</option><option value="5">5%</option><option value="10">10%</option></select></label>
+        <label class="field">Credit preference <span class="req">*</span><select data-f="investment.credit_preference"><option value="">Select…</option><option value="sovereign_only">Government securities only</option><option value="high_quality">High quality</option><option value="as_per_policy">As per our policy</option></select></label>
+        <label class="field">Redemption need <span class="req">*</span><select data-f="investment.redemption_need"><option value="">Select…</option><option value="next_day">Next business day is fine</option><option value="same_day">Same day</option><option value="flexible">Flexible</option></select></label>
+        <label class="field">Fund houses to exclude<small>Optional, comma separated</small><input id="ex_amcs"></label>
+      </div>
+      <h3>Permitted fund categories <span class="req">*</span></h3><div class="checks" id="cats"></div>
     </div></section>
 
-    <!-- 5 -->
-    <section class="step" data-step="4" data-title="Preferences" hidden><div class="card">
-      <h2>Existing investments</h2><p>Mutual funds you already hold, so they're counted in the plan.</p>
-      <div class="segwrap" id="seg_holds" data-seg="holds"><div class="seg" role="group"><button type="button" data-v="add">I hold some</button><button type="button" data-v="none">None</button></div></div>
-      <div class="panel" data-panel="holds" data-when="add" hidden><div id="holds"></div><button type="button" class="btn sm" id="addhold">+ Add a holding</button></div>
-      <h3>Anything you don't want in the portfolio?</h3>
-      <div class="segwrap" id="seg_excl" data-seg="excl"><div class="seg" role="group"><button type="button" data-v="yes">Yes</button><button type="button" data-v="none">No</button></div></div>
-      <div class="panel" data-panel="excl" data-when="yes" hidden><div class="grid">
-        <label class="field">Schemes to avoid<small>Scheme codes or ISINs, separated by commas</small><input id="ex_schemes"></label>
-        <label class="field">Fund houses to avoid<small>Separated by commas</small><input id="ex_amcs"></label>
-        <label class="field">Categories to avoid<small>Separated by commas</small><input id="ex_cats"></label>
-      </div></div>
-    </div></section>
-
-    <!-- 6 -->
-    <section class="step" data-step="5" data-title="Risk" hidden><div class="card">
-      <h2>Your comfort with risk</h2><p>Pick the answer that sounds most like you. There are no right or wrong answers. <span id="qver"></span></p>
-      <div class="grid" id="qs"></div>
-    </div></section>
-
-    <!-- 7 -->
-    <section class="step" data-step="6" data-title="Review" hidden>
-      <div class="card rev"><h2>Check your answers</h2><p>Tap Edit to change anything.</p><div id="review"></div></div>
-      <div class="card"><h2>Planning assumptions</h2><p>The plan uses these standard assumptions. Please read them before confirming.</p>
-        <details><summary>See assumptions</summary><div id="defaults"></div></details>
-        <div class="check" id="confirm_row"><input type="checkbox" id="confirm"><label for="confirm">I have reviewed and accept these planning assumptions.</label></div><div id="confirm_err"></div>
-        <div class="check" id="consent_row"><input type="checkbox" id="consent"><label for="consent">I agree to my information being used to create this recommendation.</label></div><div id="consent_err"></div>
+    <section class="step" data-step="4" data-title="Submit" hidden>
+      <div class="card rev"><h2>Check the answers</h2><p>Tap Edit to change anything.</p><div id="review"></div></div>
+      <div class="card"><h2>Before you submit</h2><div class="alert" id="statementForm"></div>
+        <div class="check" id="ack_row"><input type="checkbox" id="ack"><label for="ack">I am authorised to give this information and I acknowledge it, together with the disclosure above.</label></div>
+        <div class="check" id="consent_row"><input type="checkbox" id="consent"><label for="consent">I consent to this information being used to prepare the shortlist.</label></div>
       </div>
     </section>
 
-    <div class="nav"><button type="button" class="btn ghost" id="back">Back</button><button type="button" class="btn primary" id="next">Continue</button><button type="submit" class="btn primary" id="go" hidden>Get my recommendation</button></div>
+    <div class="nav"><button type="button" class="btn ghost" id="back">Back</button><button type="button" class="btn primary" id="next">Continue</button><button type="submit" class="btn primary" id="go" hidden>Prepare draft shortlist</button></div>
   </form>
+  </div>
 </div>
 
 <div id="resultView" hidden></div>
+<p class="statement" id="statement"></p>
 </main>
 
-<aside id="agent" hidden role="dialog" aria-label="Finio agent">
-  <header><b>Finio Agent</b><small id="agProg"></small><button class="btn sm" id="agRestart" type="button">Restart</button><button class="btn sm" id="agClose" type="button" aria-label="Close chat">✕</button></header>
+<aside id="agent" hidden role="dialog" aria-label="Finio assistant">
+  <header><b>Finio Assistant</b><small id="agProg"></small><button class="btn sm" id="agRestart" type="button">Restart</button><button class="btn sm" id="agClose" type="button" aria-label="Close chat">✕</button></header>
   <div class="chat" id="agLog" aria-live="polite"></div>
   <div class="chips" id="agChips"></div>
   <form id="agForm"><button type="button" class="btn sm" id="agBack" title="Change my previous answer">↩ Back</button><input id="agIn" maxlength="600" autocomplete="off" placeholder="Type your answer…" aria-label="Your answer"><button class="btn primary" id="agSend">Send</button></form>
@@ -260,41 +242,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const inr = x => '₹' + Number(x).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const inr0 = x => '₹' + Math.round(Number(x)).toLocaleString('en-IN');
 const pct = x => (Number(x) * 100).toFixed(2) + '%', pct1 = x => (Number(x) * 100).toFixed(1) + '%';
+let lastId = null, DEF = null, KEYS = {}, step = 0, current = null;
 const store = { get(k){ try { return sessionStorage.getItem(k) } catch { return null } }, set(k, v){ try { sessionStorage.setItem(k, v) } catch {} } };
-const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const isoMonth = (y, m) => { y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return `${y}-${String(m + 1).padStart(2, '0')}-01` };   // local date parts only, no timezone shift
-const monthAhead = (add = 0, years = 0) => { const d = new Date(); return isoMonth(d.getFullYear() + years, d.getMonth() + add) };
-const fixMonth = iso => { const [y, m] = iso.split('-').map(Number); return isoMonth(y, m - 1) };
-let QUESTIONS = [], lastId = null, devMode = false, step = 0, lastOptions = [];
-
-// ---------- risk questions: friendly answer wording (scale: 1 most cautious … 5 most aggressive) ----------
-const ANSWERS = {
-  q1: ['Sell everything to stop the losses', 'Sell some of it', 'Wait and do nothing', 'Invest a little more', 'Invest a lot more'],
-  q2: ['Almost all of my savings', 'Most of my savings', 'About half of my savings', 'A small part of my savings', 'A very small part'],
-  q3: ['Not familiar at all', 'A little familiar', 'Somewhat familiar', 'Quite familiar', 'Very experienced'],
-  q4: ['Extremely important', 'Very important', 'Somewhat important', 'Not very important', 'Not important at all'],
-  q5: ['Less than 1 year', '1 to 3 years', '3 to 5 years', '5 to 10 years', 'More than 10 years'],
-  q6: ['Only stable returns', 'Mostly stable returns', 'A balance of both', 'Mostly higher growth', 'Highest growth, big swings are fine']
-};
-
-// ---------- dates ----------
-function fillMonthSelect(sel, n) {
-  const d = new Date(); let h = '<option value="">Select…</option>';
-  for (let i = 1; i <= n; i++) { const iso = isoMonth(d.getFullYear(), d.getMonth() + i); const [y, m] = fixMonth(iso).split('-').map(Number); h += `<option value="${fixMonth(iso)}"${i === 1 ? ' selected' : ''}>${MONTHS[m - 1]} ${y}</option>` }
-  sel.innerHTML = h;
-}
-function dpHTML(attr, value = '') {   // month + year dropdowns writing an ISO date into a hidden input
-  const [vy, vm] = value ? value.split('-').map(Number) : [0, 0], y0 = new Date().getFullYear();
-  return `<select class="dpm" aria-label="Month"><option value="">Month</option>${MONTHS.map((m, i) => `<option value="${i + 1}"${vm === i + 1 ? ' selected' : ''}>${m}</option>`).join('')}</select>
-    <select class="dpy" aria-label="Year"><option value="">Year</option>${Array.from({length: 41}, (_, i) => y0 + i).map(y => `<option${vy === y ? ' selected' : ''}>${y}</option>`).join('')}</select>
-    <input type="hidden" ${attr} value="${esc(value)}">`;
-}
-document.addEventListener('change', e => {
-  const dp = e.target.closest('.dp'); if (!dp) return;
-  const m = $('.dpm', dp).value, y = $('.dpy', dp).value; $('input[type=hidden]', dp).value = m && y ? `${y}-${String(m).padStart(2, '0')}-01` : '';
-});
-function setDp(dp, iso) { const [y, m] = iso ? iso.split('-').map(Number) : ['', '']; $('.dpm', dp).value = m || ''; $('.dpy', dp).value = y || ''; $('input[type=hidden]', dp).value = iso || '' }
-
 // ---------- money fields ----------
 const money = el => (el.value || '').replace(/[,₹\s]/g, '');
 function words(n) {
@@ -315,58 +264,51 @@ function setSeg(name, v) {
   $(`#seg_${name}`)?.classList.remove('err'); $(`#seg_${name} .emsg`)?.remove();
 }
 $$('.segwrap').forEach(w => w.addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) { setSeg(w.dataset.seg, b.dataset.v);
-  if (w.dataset.seg === 'goals' && b.dataset.v === 'add' && !$('#goals .row')) goalRow(); if (w.dataset.seg === 'holds' && b.dataset.v === 'add' && !$('#holds .row')) holdRow() } }));
+  if (w.dataset.seg === 'commitments' && b.dataset.v === 'add' && !$('#pays .row')) payRow() } }));
 
-// ---------- dynamic rows ----------
-const GOALS = ['Child’s education', 'Home purchase', 'Child’s marriage', 'Retirement', 'Vehicle', 'Travel', 'Other'];
-function goalRow(g = {}) {
-  const d = document.createElement('div'); d.className = 'row';
-  d.innerHTML = `<div class="grid">
-    <label class="field">What is it for?<input data-g="name" list="goalnames" value="${esc(g.name)}" placeholder="e.g. Home purchase"></label>
-    <label class="field">How much will you need?<div class="money"><span>₹</span><input data-g="target_amount" data-money inputmode="numeric" value="${esc(g.target_amount ? Number(g.target_amount).toLocaleString('en-IN') : '')}"></div><span class="hint">${words(g.target_amount)}</span></label>
-    <label class="field">When?<span class="dp">${dpHTML('data-g="target_date"', g.target_date)}</span></label>
-    <label class="field">How important is it?<select data-g="priority"><option value="">Select…</option>${[['high', 'High — must happen'], ['medium', 'Medium'], ['low', 'Low — nice to have']].map(([v, t]) => `<option value="${v}"${g.priority === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
-    <label class="field">That amount is in<select data-g="amount_basis"><option value="">Select…</option><option value="todays_money"${g.amount_basis === 'todays_money' ? ' selected' : ''}>Today's money</option><option value="future_money"${g.amount_basis === 'future_money' ? ' selected' : ''}>Future money</option></select></label>
-  </div><button type="button" class="btn sm rm">Remove goal</button>`;
-  d.querySelector('.rm').onclick = () => d.remove(); $('#goals').append(d);
+// ---------- API ----------
+const key = () => $('#apikey').value.trim();
+const role = () => Object.entries(KEYS).find(([, v]) => v.key === key())?.[0] || null;   // known only for local demo keys
+async function api(path, body, method) {
+  const res = await fetch(path, { method: method || (body === undefined ? 'GET' : 'POST'),
+    headers: { 'X-API-Key': key(), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  const json = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, json };
 }
-function holdRow(h = {}) {
+const sopHTML = stages => `${stages.map((s, i) => `<li class="${s.status}"><b>${String(i + 1).padStart(2, '0')}</b>${esc(s.label)}</li>`).join('')}`;
+const STAGE_NAMES = ['Corporate onboarding', 'Treasury requirement assessment', 'Product suitability mapping', 'Scheme shortlisting', 'Client approval and execution', 'Portfolio monitoring'];
+
+// ---------- payment rows ----------
+function payRow(c = {}) {
   const d = document.createElement('div'); d.className = 'row';
+  const opt = (v, t) => `<option value="${v}"${c.kind === v ? ' selected' : ''}>${t}</option>`;
   d.innerHTML = `<div class="grid">
-    <label class="field">Fund code (AMFI)<input data-h="amfi_code" value="${esc(h.amfi_code)}" placeholder="e.g. 119551"></label>
-    <label class="field">Current value<div class="money"><span>₹</span><input data-h="value" data-money inputmode="numeric" value="${esc(h.value)}"></div><span class="hint"></span></label>
-    <label class="field">Part already set aside for goals<div class="money"><span>₹</span><input data-h="committed_to_goals" data-money inputmode="numeric" value="${esc(h.committed_to_goals ?? '0')}"></div><span class="hint"></span></label>
-    <label class="field">Locked in?<select data-h="locked"><option value="false">No</option><option value="true"${h.locked ? ' selected' : ''}>Yes, can't sell yet</option></select></label>
+    <label class="field">Type<select data-c="kind"><option value="">Select…</option>${opt('statutory', 'Statutory / tax')}${opt('capex', 'Capital expenditure')}${opt('debt', 'Debt repayment')}${opt('other', 'Other')}</select></label>
+    <label class="field">Name<input data-c="name" value="${esc(c.name)}" placeholder="e.g. Advance tax"></label>
+    <label class="field">Amount<div class="money"><span>₹</span><input data-c="amount" data-money inputmode="numeric" value="${esc(c.amount ? Number(c.amount).toLocaleString('en-IN') : '')}"></div><span class="hint">${words(c.amount)}</span></label>
+    <label class="field">Due date<input type="date" data-c="due_date" value="${esc(c.due_date)}"></label>
   </div><button type="button" class="btn sm rm">Remove</button>`;
-  d.querySelector('.rm').onclick = () => d.remove(); $('#holds').append(d);
+  d.querySelector('.rm').onclick = () => d.remove(); $('#pays').append(d);
 }
-$('#addgoal').onclick = () => goalRow(); $('#addhold').onclick = () => holdRow();
-document.body.insertAdjacentHTML('beforeend', `<datalist id="goalnames">${GOALS.map(g => `<option value="${esc(g)}">`).join('')}</datalist>`);
+$('#addpay').onclick = () => payRow();
 
 // ---------- form <-> payload ----------
 function setPath(o, path, v) { const p = path.split('.'); let c = o; p.slice(0, -1).forEach(k => c = c[k] ??= {}); c[p.at(-1)] = v }
 const fv = el => { const v = el.hasAttribute('data-money') ? money(el) : (el.value || '').trim(); return v === '' ? null : v };
-const conv = (v, key) => { if (v === 'true') return true; if (v === 'false') return false;
-  return ['suitability.age','suitability.horizon_years','suitability.dependants','monthly_need.duration_months'].includes(key) && v !== null ? parseInt(v, 10) : v };
 function buildPayload() {
-  const o = { recurring: {}, monthly_need: {}, suitability: {} };
-  $$('[data-f]').forEach(el => { if (!('value' in el) || el.dataset.f.startsWith('preserve.')) return; setPath(o, el.dataset.f, conv(fv(el), el.dataset.f)) });
-  o.consent = $('#consent').checked || null; o.defaults_confirmed = $('#confirm').checked || null;
-  o.suitability.risk_answers = {}; $$('[data-qs]').forEach(s => { if (s.value) o.suitability.risk_answers[s.dataset.qs] = +s.value });
-  if (!Object.keys(o.suitability.risk_answers).length) o.suitability.risk_answers = null;
-  if (SEG.recurring === 'no') o.recurring = { amount: '0' };
-  if (SEG.need === 'no') o.monthly_need = { amount: '0' };
-  const rows = (sel, attr) => $$(sel + ' .row').map(r => { const x = {}; $$(`[data-${attr}]`, r).forEach(e => x[e.dataset[attr]] = conv(fv(e), '')); return x });
-  const goals = rows('#goals', 'g'); o.goals = SEG.goals === 'none' ? 'none' : (SEG.goals === 'add' && goals.length ? goals : null);
-  const holds = rows('#holds', 'h'); o.holdings = SEG.holds === 'none' ? 'none' : (SEG.holds === 'add' && holds.length ? holds : null);
-  if (SEG.preserve === 'none') o.preserve = 'none';
-  else if (SEG.preserve === 'yes') { const f = k => fv($(`[data-f="preserve.${k}"]`)); o.preserve = { amount: f('amount'), date: f('date'), amount_basis: f('amount_basis') } }
-  else o.preserve = null;
-  const lst = id => ($(id).value || '').split(',').map(s => s.trim()).filter(Boolean);
-  if (SEG.excl === 'none') o.exclusions = 'none';
-  else if (SEG.excl === 'yes') { const e = { schemes: lst('#ex_schemes'), amcs: lst('#ex_amcs'), categories: lst('#ex_cats') }; o.exclusions = (e.schemes.length || e.amcs.length || e.categories.length) ? e : null }
-  else o.exclusions = null;
-  if (o.tax_slab_pct === null) delete o.tax_slab_pct;
+  const o = { company: {}, onboarding: {}, treasury: {}, investment: {} };
+  $$('[data-f]').forEach(el => { if (el.dataset.f.startsWith('treasury.fundraising.')) return; setPath(o, el.dataset.f, fv(el)) });
+  if (o.company.pan) o.company.pan = o.company.pan.toUpperCase();
+  if (o.investment.horizon_months) o.investment.horizon_months = +o.investment.horizon_months;
+  $$('[data-onb]').forEach(c => o.onboarding[c.dataset.onb] = c.checked);
+  const rows = $$('#pays .row').map(r => Object.fromEntries($$('[data-c]', r).map(e => [e.dataset.c, fv(e)])));
+  o.treasury.commitments = SEG.commitments === 'none' ? 'none' : SEG.commitments === 'add' && rows.length ? rows : null;
+  const f = k => fv($(`[data-f="treasury.fundraising.${k}"]`));
+  o.treasury.fundraising = SEG.fundraising === 'none' ? 'none' : SEG.fundraising === 'yes' ? { amount: f('amount'), expected_date: f('expected_date') } : null;
+  const cats = $$('[data-cat]').filter(c => c.checked).map(c => c.dataset.cat); o.investment.permitted_categories = cats.length ? cats : null;
+  o.investment.excluded_amcs = $('#ex_amcs').value.split(',').map(s => s.trim()).filter(Boolean);
+  o.consent = $('#consent').checked || null; o.acknowledged = $('#ack').checked || null;
   return o;
 }
 
@@ -376,225 +318,216 @@ $('#progress').innerHTML = STEPS.map((s, i) => `<button type="button" data-i="${
 function goTo(i, scroll = true) {
   step = Math.max(0, Math.min(STEPS.length - 1, i));
   STEPS.forEach((s, k) => s.hidden = k !== step);
-  $$('#progress button').forEach((b, k) => { b.classList.toggle('cur', k === step); b.classList.toggle('done', k <= step); b.setAttribute('aria-current', k === step ? 'step' : 'false') });
+  $$('#progress button').forEach((b, k) => { b.classList.toggle('cur', k === step); b.classList.toggle('done', k <= step) });
   $('#stepof').textContent = `Step ${step + 1} of ${STEPS.length} · ${STEPS[step].dataset.title}`;
   $('#back').style.visibility = step === 0 ? 'hidden' : 'visible'; $('#next').hidden = step === STEPS.length - 1; $('#go').hidden = step !== STEPS.length - 1;
   if (step === STEPS.length - 1) renderReview();
-  if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (scroll) $('#progress').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 $('#next').onclick = () => goTo(step + 1); $('#back').onclick = () => goTo(step - 1);
 $('#progress').onclick = e => { const b = e.target.closest('button[data-i]'); if (b) goTo(+b.dataset.i) };
 
+const text = sel => $(sel).value ? $(sel).selectedOptions[0].textContent : null;
 function renderReview() {
-  const p = buildPayload(), s = p.suitability || {}, dash = '<span class="na">Not answered</span>';
-  const SC = { low: 'Low', medium: 'Medium', high: 'High' };
-  const m = x => x === null || x === undefined || x === '' ? null : inr0(x);
-  const goalTxt = Array.isArray(p.goals) ? { html: p.goals.map(g => `${esc(g.name || 'Goal')} ${m(g.target_amount) || ''} by ${esc((g.target_date || '').slice(0, 7))}`).join('<br>') } : p.goals === 'none' ? 'No goals' : null;
+  const p = buildPayload(), t = p.treasury, m = x => x === null || x === undefined ? null : inr0(x), F = k => text(`[data-f="investment.${k}"]`);
+  const pays = t.commitments === 'none' ? 'None' : Array.isArray(t.commitments) ? t.commitments.map(c => `${c.name || 'Payment'} ${m(c.amount) || ''} due ${c.due_date || '?'}`).join('; ') : null;
+  const done = Object.values(p.onboarding).filter(Boolean).length;
   const sect = [
-    [0, 'About you', [['Age', s.age], ['Dependants', s.dependants], ['Income stability', SC[s.income_stability]], ['Loss capacity', SC[s.loss_capacity]], ['Investing for', s.horizon_years ? s.horizon_years + ' years' : null]]],
-    [1, 'Your money', [['Invest today', m(p.lump_sum)], ['Regular investing', SEG.recurring === 'no' ? 'No' : (p.recurring.amount ? `${m(p.recurring.amount)} ${p.recurring.frequency || ''}` : null)],
-       ['Emergency fund', m(s.emergency_reserve)], ['Needed within a year', m(s.near_term_liquidity)], ['Monthly dues', m(s.liabilities_monthly)]]],
-    [2, 'Monthly withdrawals', [['Amount', SEG.need === 'no' ? 'None' : (p.monthly_need.amount ? `${m(p.monthly_need.amount)} a month for ${p.monthly_need.duration_months ? p.monthly_need.duration_months / 12 + ' years' : '?'}` : null)]]],
-    [3, 'Goals', [['Goals', goalTxt], ['Capital to keep', p.preserve === 'none' ? 'No' : (p.preserve && p.preserve.amount ? `${m(p.preserve.amount)} by ${(p.preserve.date || '').slice(0, 7)}` : null)]]],
-    [4, 'Preferences', [['Existing funds', p.holdings === 'none' ? 'None' : (Array.isArray(p.holdings) ? p.holdings.length + ' fund(s)' : null)], ['Exclusions', p.exclusions === 'none' ? 'None' : (p.exclusions ? 'Set' : null)]]],
-    [5, 'Risk comfort', [['Questions answered', `${Object.keys(s.risk_answers || {}).length} of ${QUESTIONS.length}`]]]];
-  $('#review').innerHTML = sect.map(([i, t, rows]) => `<h3>${esc(t)}<a data-go="${i}">Edit</a></h3>` + rows.map(([k, v]) => `<div class="li"><span>${esc(k)}</span><b>${v === null || v === undefined || v === '' ? dash : (v.html ?? esc(v))}</b></div>`).join('')).join('');
+    [0, 'Company', [['Name', p.company.name], ['PAN', p.company.pan], ['Entity', text('[data-f="company.entity_type"]')], ['Onboarding items complete', `${done} of ${Object.keys(p.onboarding).length}`]]],
+    [1, 'Cash position', [['Cash balance', m(t.cash_balance)], ['Operating expenditure', m(t.monthly_opex)], ['Net burn', m(t.monthly_net_burn)], ['Bank buffer', m(t.min_cash_buffer)]]],
+    [2, 'Payments', [['Upcoming payments', pays], ['Fundraising', t.fundraising === 'none' ? 'None' : t.fundraising?.amount ? `${m(t.fundraising.amount)} by ${t.fundraising.expected_date || '?'}` : null]]],
+    [3, 'Investment policy', [['Horizon', F('horizon_months')], ['Risk appetite', F('risk_appetite')], ['Max NAV decline', F('max_nav_decline_pct')], ['Credit preference', F('credit_preference')], ['Redemption', F('redemption_need')],
+      ['Permitted categories', p.investment.permitted_categories ? `${p.investment.permitted_categories.length} selected` : null], ['Excluded fund houses', p.investment.excluded_amcs.join(', ') || 'None']]]];
+  $('#review').innerHTML = sect.map(([i, title, rows]) => `<h3>${esc(title)}<a data-go="${i}">Edit</a></h3>` + rows.map(([k, v]) => `<div class="li"><span>${esc(k)}</span><b>${v === null || v === undefined || v === '' ? '<span class="na">Not answered</span>' : esc(v)}</b></div>`).join('')).join('');
   $$('#review [data-go]').forEach(a => a.onclick = () => goTo(+a.dataset.go));
 }
 
 // ---------- errors ----------
 function clearErrors() { $$('.err').forEach(e => e.classList.remove('err')); $$('.emsg').forEach(e => e.remove()); $('#formAlert').innerHTML = '' }
 function showErrors(errors) {
-  clearErrors(); const unmatched = [], boxes = [];
-  const SEGF = { goals: 'goals', preserve: 'preserve', holdings: 'holds', exclusions: 'excl' };
+  clearErrors(); const boxes = [], unmatched = [];
   errors.forEach(e => {
     let target = null, m;
-    if ((m = e.field.match(/^goals\.(\d+)\.(.+)$/))) target = $$('#goals .row')[+m[1]]?.querySelector(`[data-g="${m[2]}"]`);
-    else if ((m = e.field.match(/^holdings\.(\d+)\.(.+)$/))) target = $$('#holds .row')[+m[1]]?.querySelector(`[data-h="${m[2]}"]`);
-    else if ((m = e.field.match(/^suitability\.risk_answers\.(q\d+)$/))) target = $(`[data-qs="${m[1]}"]`);
-    else if (SEGF[e.field]) target = $(`#seg_${SEGF[e.field]}`);
-    else if (e.field === 'consent') target = $('#consent_row'); else if (e.field === 'defaults_confirmed') target = $('#confirm_row');
+    if ((m = e.field.match(/^treasury\.commitments\.(\d+)\.(.+)$/))) target = $$('#pays .row')[+m[1]]?.querySelector(`[data-c="${m[2]}"]`);
+    else if (e.field === 'treasury.commitments') target = $('#seg_commitments');
+    else if (e.field.startsWith('treasury.fundraising')) target = SEG.fundraising === 'yes' ? $(`[data-f="${CSS.escape(e.field)}"]`) : $('#seg_fundraising');
+    else if (e.field === 'investment.permitted_categories') target = $('#cats');
+    else if (e.field === 'consent') target = $('#consent_row'); else if (e.field === 'acknowledged') target = $('#ack_row');
     else target = $(`[data-f="${CSS.escape(e.field)}"]`);
-    if (target?.closest('.panel[hidden]')) target = $(`#seg_${target.closest('.panel').dataset.panel}`);   // answer is hidden: flag the yes/no switch instead
     if (!target) { unmatched.push(e); return }
     const box = target.closest('label') || target; box.classList.add('err');
     const msg = document.createElement('div'); msg.className = 'emsg'; msg.textContent = e.message; box.append(msg); boxes.push(box);
   });
-  const first = boxes.find(Boolean);
-  if (first) { const st = first.closest('.step'); if (st) goTo(+st.dataset.step, false); first.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    $('#formAlert').innerHTML = `<div class="alert warn">Some answers need attention. We've taken you to the first one.</div>` }
-  return unmatched;
+  if (boxes[0]) { const st = boxes[0].closest('.step'); if (st) goTo(+st.dataset.step, false); boxes[0].scrollIntoView({ behavior: 'smooth', block: 'center' }) }
+  $('#formAlert').innerHTML = `<div class="alert warn">Some answers need attention.${unmatched.map(e => `<br><b>${esc(e.field)}</b>: ${esc(e.message)}`).join('')}</div>`;
 }
 
 // ---------- submit ----------
+const asofQ = () => { const a = new URLSearchParams(location.search).get('asof'); return a ? '?asof=' + encodeURIComponent(a) : '' };   // honoured outside prod only
 $('#f').addEventListener('submit', async ev => {
-  ev.preventDefault(); clearErrors();
-  const key = $('#apikey').value.trim(); store.set('k', key);
+  ev.preventDefault(); clearErrors(); store.set('k', key());
   const btn = $('#go'); btn.disabled = true; btn.textContent = 'Working…';
   try {
-    const asof = new URLSearchParams(location.search).get('asof');   // honoured by the API outside prod only
-    const r = await fetch('/recommendations' + (asof ? '?asof=' + encodeURIComponent(asof) : ''), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-Key': key }, body: JSON.stringify(buildPayload()) });
-    if (r.status === 401) { $('#keybox').open = true; $('#formAlert').innerHTML = '<div class="alert bad">The access key is missing or invalid. Enter it under “Access key” at the top.</div>'; return }
-    const j = await r.json();
-    if (!r.ok && !j.errors) { $('#formAlert').innerHTML = `<div class="alert bad">${esc(j.detail || 'Request failed')}</div>`; return }
-    if (r.status === 422) { const un = showErrors(j.errors); un.forEach(e => $('#formAlert').insertAdjacentHTML('beforeend', `<div class="alert warn"><b>${esc(e.field)}</b>: ${esc(e.message)}</div>`)); return }
-    showResult(j);
+    const r = await api('/recommendations' + asofQ(), buildPayload());
+    if (r.status === 401) { $('#keybox').open = true; $('#formAlert').innerHTML = '<div class="alert bad">The access key is missing or invalid.</div>'; return }
+    if (r.status === 422 && r.json.errors) return showErrors(r.json.errors);
+    if (!r.ok) { $('#formAlert').innerHTML = `<div class="alert bad">${esc(r.json.detail || 'Request failed')}</div>`; return }
+    showResult(r.json);
   } catch (e) { $('#formAlert').innerHTML = `<div class="alert bad">Could not reach the server: ${esc(e.message)}</div>` }
-  finally { btn.disabled = false; btn.textContent = 'Get my recommendation' }
+  finally { btn.disabled = false; btn.textContent = 'Prepare draft shortlist' }
 });
+
+// ---------- home: queue of records ----------
+async function loadRecords() {
+  const r = await api('/recommendations');
+  if (!r.ok) { $('#recList').innerHTML = '<p class="mute">Enter a valid access key to see records.</p>'; return }
+  const who = role(), waiting = { reviewer: 'awaiting_review', approver: 'reviewed', preparer: 'client_approved' }[who];
+  $('#recTitle').textContent = who === 'reviewer' ? 'Review queue' : who === 'approver' ? 'Waiting for client approval and past records' : 'Your shortlists';
+  const rows = r.json.sort((a, b) => (b.state === waiting) - (a.state === waiting));
+  $('#recList').innerHTML = rows.length ? rows.slice(0, 8).map(x => `<div class="rec"><span><b>${esc(x.company || 'No company')}</b><br><small>${esc((x.created_at || '').slice(0, 10))}${x.amount ? ' · ' + inr0(x.amount) : ''}</small></span>
+    <span><span class="pill ${x.state === waiting ? 'warn' : x.state === 'executed' ? 'ok' : ''}">${esc(x.label)}</span> <button type="button" class="btn sm" data-open="${esc(x.recommendation_id)}">Open</button></span></div>`).join('') : '<p class="mute">Nothing yet.</p>';
+  $$('[data-open]').forEach(b => b.onclick = async () => { const g = await api('/recommendations/' + b.dataset.open + '?include_audit=false'); if (g.ok) showResult(g.json) });
+}
+function applyRole() {
+  const prep = !role() || role() === 'preparer';
+  $('#formWrap').hidden = !prep; $('#startRow').hidden = !prep;
+  loadRecords();
+}
+function goHome() { $('#resultView').hidden = true; $('#homeView').hidden = false; current = null; applyRole(); window.scrollTo({ top: 0 }) }
 
 // ---------- results ----------
 const STATUS = {
-  feasible: ['ok', 'Your plan works', 'It is affordable in both the base and the adverse scenario.'],
-  infeasible: ['bad', 'This plan runs short of money', 'As entered, the money runs out before a goal or withdrawal is met, so no portfolio is recommended yet.'],
-  no_solution: ['bad', 'No portfolio fits the rules', 'The plan is affordable, but no mix of funds satisfies all the safety limits.'],
-  blocked_data: ['bad', 'Fund data is not usable', 'The fund data is too stale or incomplete to recommend from.'],
-  blocked_policy: ['bad', 'Policy not approved', 'The planning policy has not been approved for this use.'],
-  invalid_input: ['warn', 'Please fix your answers', ''], no_capital: ['warn', 'Nothing to invest', 'There is no money to invest after setting aside reserves.']
+  shortlisted: ['ok', 'Draft scheme shortlist'], cash_shortfall: ['bad', 'Cash does not cover the buffer and near-term payments'],
+  nothing_to_invest: ['warn', 'Nothing to invest'], no_solution: ['bad', 'No suitable scheme'], blocked_data: ['bad', 'Fund data is not usable'],
+  blocked_policy: ['bad', 'Policy not approved'], invalid_input: ['warn', 'Please fix the answers']
 };
-const BUCKETN = ['liquid', 'short_debt', 'core_debt', 'duration_debt', 'hybrid_conservative', 'hybrid_growth', 'equity'];
-const bcol = b => `var(--b${Math.max(0, BUCKETN.indexOf(b)) + 1})`;
-const kvh = o => `<div class="kv">${Object.entries(o).map(([k, v]) => `<div>${esc(k.replace(/_/g, ' '))}</div><div>${typeof v === 'string' && /^-?\d/.test(v) ? inr(v) : esc(v)}</div>`).join('')}</div>`;
-function chart(f) {
-  const series = ['base', 'adverse'].map(s => f[s].rows.map(r => Number(r.closing)));
-  const n = series[0].length, all = series.flat(), max = Math.max(...all, 1), min = Math.min(...all, 0);
-  const W = 640, H = 200, P = 8, x = i => P + i * (W - 2 * P) / Math.max(n - 1, 1), y = v => H - P - (v - min) / (max - min || 1) * (H - 2 * P);
-  const line = (s, c) => `<polyline fill="none" stroke="var(${c})" stroke-width="2.5" stroke-linejoin="round" points="${s.map((v, i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ')}"/>`;
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Projected balance by month, base and adverse scenarios"><line x1="${P}" x2="${W - P}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>${line(series[0], '--c1')}${line(series[1], '--c2')}</svg>
-    <div class="legend"><span><i class="sw" style="background:var(--c1)"></i>Base</span><span><i class="sw" style="background:var(--c2)"></i>Adverse</span><span>Peak ${inr0(max)} over ${n - 1} months</span></div>`;
+const COLORS = ['--b3', '--b2', '--b1', '--b4', '--b5', '--b6', '--b7'];
+const li = xs => `<ul>${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+function showResult(r, tab) { current = r; lastId = r.recommendation_id; $('#homeView').hidden = true; $('#resultView').hidden = false; render(r, tab); if (!tab) window.scrollTo({ top: 0 }) }
+
+function overviewTab(r) {
+  const [cls] = STATUS[r.status] || ['warn'], t = r.treasury, a = r.allocation;
+  const msgs = [...(r.alerts || []), ...(r.messages || [])];
+  let h = msgs.length ? `<div class="alert ${cls === 'ok' ? 'warn' : cls}"><b>Things to know</b>${li(msgs)}</div>` : '';
+  if (t) h += `<div class="kpis">
+    <div class="kpi"><small>Cash balance</small><b>${inr0(t.cash_balance)}</b></div>
+    <div class="kpi"><small>For mutual funds</small><b>${inr0(a ? a.total_amount : 0)}</b><span>draft, not invested</span></div>
+    <div class="kpi"><small>Stays in the bank</small><b>${inr0(r.bank_amount ?? t.cash_balance)}</b><span>buffer ${inr0(t.min_cash_buffer)} · due soon ${inr0(t.committed_near_term)}</span></div>
+    <div class="kpi"><small>Runway</small><b>${t.runway_months === null ? 'No burn' : esc(t.runway_months) + ' months'}</b></div></div>`;
+  if (t?.buckets?.length) h += `<div class="card"><h2>Cash ladder</h2><p>Surplus cash arranged by when it is likely to be needed.</p><div class="tablewrap"><table><tr><th>Needed in</th><th class="n">Amount</th><th>Category</th><th>For</th></tr>
+    ${t.buckets.map(b => `<tr><td>${esc(b.label)}</td><td class="n">${inr0(b.amount)}</td><td>${esc(b.category_label || '—')}${b.note ? `<br><small>${esc(b.note)}</small>` : ''}</td><td><small>${esc(b.uses.join(', '))}</small></td></tr>`).join('')}</table></div></div>`;
+  if (a) h += `<div class="card"><h2>Category mix</h2><div class="stack">${a.categories.map((c, i) => `<span style="width:${Number(c.weight) * 100}%;background:var(${COLORS[i % 7]})"></span>`).join('')}</div>
+    ${a.categories.map((c, i) => `<div class="cat"><i style="background:var(${COLORS[i % 7]})"></i><span class="nm">${esc(c.label)}</span><span class="pc">${pct1(c.weight)}</span><span class="am">${inr0(c.amount)}</span></div>`).join('')}</div>`;
+  if (r.status === 'shortlisted') h += `<div class="card" id="aiExplain"><h2>In plain language</h2><p>Preparing a summary…</p></div>`;
+  return h;
 }
-function showResult(r) {
-  $('#formView').hidden = true; $('#resultView').hidden = false; render(r); window.scrollTo({ top: 0 });
+function schemesTab(r) {
+  const a = r.allocation, sc = r.scoring;
+  return `<div class="alert warn">Only ${Math.round(sc.scored_share * 100)}% of the scoring weight has data. Not scored: ${esc(sc.not_scored.join(', '))}. A qualified reviewer must check these. Commission does not affect ranking.</div>
+  <div class="funds">${a.schemes.map(s => `<div class="fund"><h4>${esc(s.name)}</h4><div class="meta">${esc(s.amc)} · ${esc(s.code)} · Regular plan</div>
+    <span class="pill brand">${esc(s.category_label)}</span> <span class="pill">Riskometer: ${esc(s.riskometer)}</span>
+    <div class="big"><b>${inr0(s.amount)}</b><span class="mute">${pct1(s.weight)}</span></div>
+    <dl><dt>Expense ratio</dt><dd>${esc(s.expense_ratio_pct)}%</dd><dt>Trail commission</dt><dd>${s.commission_trail_pct ? esc(s.commission_trail_pct) + '%' : '<span style="color:var(--bad)">Not loaded</span>'}</dd><dt>Exit load</dt><dd>${esc(s.exit_load)}</dd></dl>
+    <details><summary>Reason and risks</summary><p>${esc(s.reason)}</p><p><small>${esc(s.risks)} ${esc(s.redemption)}</small></p>${s.amc_website ? `<p><small>Scheme documents (SID, KIM, SAI): ${esc(s.amc_website)}</small></p>` : ''}</details></div>`).join('')}</div>`;
 }
-function render(r) {
-  const [cls, title, sub] = STATUS[r.status] || ['warn', r.status, ''];
-  const canAI = r.recommendation_id && ['feasible', 'infeasible', 'no_solution'].includes(r.status);
-  if (r.recommendation_id) lastId = r.recommendation_id;
-  const warnRe = /DRAFT|fallback|Universe|diversification|NOT modelled|days old|unavailable/i;
-  const msgs = r.messages || [], warns = msgs.filter(m => warnRe.test(m));
-  const alerts = msgs.filter(m => !warnRe.test(m)).map(m => `<div class="alert ${cls === 'ok' ? 'ok' : 'bad'}">${esc(m)}</div>`).join('')
-    + (warns.length ? `<div class="alert warn"><b>Things to know</b><ul style="margin:6px 0 0;padding-left:20px">${warns.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : '');
-  const P = r.profile, A = r.allocation, F = r.feasibility, risk = P?.risk;
-  let ov = `<div class="alert ${cls}"><b>${esc(title)}.</b> ${esc(sub)}</div>${alerts}`;
-  if (P) ov += `<div class="kpis">
-    <div class="kpi"><small>Amount to invest</small><b>${inr0(P.capital.investable_capital)}</b><span>after reserves</span></div>
-    ${risk ? `<div class="kpi"><small>Risk profile</small><b>${esc(risk.effective_name)}</b><span>level ${risk.effective_level} of 5${risk.bounded_by.length ? ' · limited by ' + esc(risk.bounded_by.join(', ')) : ''}</span></div>` : ''}
-    ${F ? `<div class="kpi"><small>Expected balance at the end</small><b>${inr0(F.base.ending_capital)}</b><span>base scenario · adverse ${inr0(F.adverse.ending_capital)}</span></div>` : ''}
-    ${r.costs ? `<div class="kpi"><small>Yearly fund cost</small><b>${esc(r.costs.weighted_expense_ratio_pct)}%</b><span>about ${inr0(r.costs.estimated_annual_expense)} a year</span></div>` : ''}</div>`;
-  if (A) ov += `<div class="card"><h2>How your money is spread</h2><p>Safer categories on the left, growth-oriented on the right.</p>
-    <div class="stack" role="img" aria-label="Allocation by category">${A.categories.map(c => `<span style="width:${Number(c.weight) * 100}%;background:${bcol(c.bucket)}" title="${esc(c.label)} ${pct1(c.weight)}"></span>`).join('')}</div>
-    ${A.categories.map(c => `<div class="cat"><i style="background:${bcol(c.bucket)}"></i><span class="nm">${esc(c.label)}</span><span class="pc">${pct1(c.weight)}</span><span class="am">${inr0(c.amount)}</span></div>`).join('')}</div>`;
-  if (canAI) ov += `<div class="card" id="aiExplain"><h2>In plain language</h2><p>Preparing a summary…</p></div>`;
-  if (canAI && r.status === 'infeasible') ov += `<div class="card" id="aiOptions"><h2>Ways to close the gap</h2><p>Checking options with the engine…</p></div>`;
-
-  let funds = '';
-  if (A) funds = `<div class="funds">${A.schemes.map(s => `<div class="fund"><h4>${esc(s.name)}</h4><div class="meta">${esc(s.amc)} · ${esc(s.code)}</div>
-    <span class="pill brand" style="background:none;border:1px solid ${bcol(s.bucket)};color:var(--ink)">${esc(A.categories.find(c => c.bucket === s.bucket)?.label || s.bucket)}</span>
-    <div class="big"><b>${inr0(s.amount)}</b><span class="mute">${pct1(s.weight)} of portfolio</span></div>
-    <dl><dt>Yearly cost</dt><dd>${esc(s.expense_ratio_pct)}%</dd><dt>Exit charge</dt><dd>${esc(s.exit_load)}</dd></dl>
-    <details><summary>Why this fund</summary><p>${esc(s.purpose)}</p><small>${esc(s.rationale)}</small></details></div>`).join('')}</div>`;
-
-  let cash = '';
-  if (F) {
-    cash = `<div class="scn">${['base', 'adverse'].map(s => { const x = F[s]; return `<div class="card"><h2>${s === 'base' ? 'Base scenario' : 'Adverse scenario'} <span class="pill ${x.feasible ? 'ok' : 'bad'}">${x.feasible ? 'works' : 'has a gap'}</span></h2>
-      <p>Prices rise ${pct1(x.inflation)} a year; your money earns about ${pct1(x.net_return)} after costs and tax.</p>
-      ${kvh({ 'ending balance': x.ending_capital, 'total shortfall': x.total_shortfall })}</div>` }).join('')}</div>
-    <div class="card"><h2>Balance over time</h2>${chart(F)}</div>`;
-    ['base', 'adverse'].forEach(s => F[s].shortfalls.slice(0, 6).forEach(x => cash += `<div class="alert bad"><b>${s}:</b> ${esc(x.kind)} “${esc(x.name)}” on ${esc(x.date)} is short by ${inr0(x.shortfall)}</div>`));
-    if (F.suggestions) { const s = F.suggestions; cash += `<div class="card"><h2>What would close the gap</h2><ul>`;
-      if (s.extra_monthly_contribution) cash += `<li>Add <b>${inr0(s.extra_monthly_contribution)}</b> a month</li>`;
-      if (s.extra_lump_sum_today) cash += `<li>Or add <b>${inr0(s.extra_lump_sum_today)}</b> today</li>`;
-      if (s.max_sustainable_monthly_need_today) cash += `<li>Or cut the monthly withdrawal to <b>${inr0(s.max_sustainable_monthly_need_today)}</b></li>`;
-      if (s.note_spending) cash += `<li>${esc(s.note_spending)}</li>`; if (s.timing) cash += `<li>${esc(s.timing)}</li>`; cash += '</ul></div>' }
-    cash += `<details class="card"><summary>Month-by-month cash flow (base)</summary><div class="tablewrap"><table><tr><th>Month</th><th class="n">Opening</th><th class="n">Added</th><th class="n">Withdrawn</th><th class="n">Goals</th><th class="n">Growth</th><th class="n">Closing</th></tr>${F.base.rows.map(x => `<tr><td>${esc(x.date)}</td><td class="n">${inr(x.opening)}</td><td class="n">${inr(x.contribution)}</td><td class="n">${inr(x.withdrawal)}</td><td class="n">${inr(x.goal_payments)}</td><td class="n">${inr(x.growth)}</td><td class="n">${inr(x.closing)}</td></tr>`).join('')}</table></div></details>`;
-  }
-
-  const ask = canAI ? `<div class="card" id="chatCard"><h2>Ask about this recommendation</h2><p>The assistant already knows your answers and this plan. It can look up funds, explain why a fund was left out, and test “what if” changes with the real engine. Nothing is saved. Runs on a local AI model, and every figure in an answer is checked against your plan.</p>
-      <div class="chat" id="chatLog" aria-live="polite"></div>
-      <div class="chips" id="chatChips">${(r.status === 'infeasible' ? ['Why is there a funding gap?', 'What if I save ₹10,000 more each month?', 'What is the smallest change that fixes it?'] : ['Why this mix of funds?', 'What happens in the adverse scenario?', 'Why was my risk level set this way?', 'What if I add ₹5,00,000 to the lump sum?']).map(q => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
-      <form class="chatform" id="chatForm"><input id="chatIn" maxlength="1000" placeholder="Type your question…" aria-label="Your question" autocomplete="off"><button class="btn primary" id="chatSend">Send</button></form></div>` : '<div class="alert">Chat is available once a recommendation is produced.</div>';
-
-  let det = '';
-  if (P) { det += `<div class="card"><h2>Your capital</h2>${kvh(P.capital)}`; if (risk) det += `<h3>How the risk level was set</h3><p>Questionnaire level ${risk.questionnaire_level} (score ${risk.score}), final level <b>${risk.effective_level}</b>${risk.bounded_by.length ? ', lowered by <b>' + esc(risk.bounded_by.join(', ')) + '</b>' : ''}.</p>`; det += '</div>' }
-  if (A) {
-    const sc = r.schedules, L = r.liquidity; det += `<div class="card"><h2>Schedules and safety cushion</h2>`;
-    if (sc.contribution) { const c = sc.contribution, nm = Object.fromEntries(A.schemes.map(s => [s.code, s.name])); det += `<h3>Regular investing</h3><p>${inr0(c.amount)} ${esc(c.frequency)} from ${esc(c.start_date)}, split like this:</p><div class="tablewrap"><table>${Object.entries(c.split).map(([k, v]) => `<tr><td>${esc(nm[k])}</td><td class="n">${inr0(v)}</td></tr>`).join('')}</table></div>` }
-    if (sc.withdrawal_swp_first_12_months.length) det += `<h3>Withdrawals, first 12 months</h3><div class="tablewrap"><table>${sc.withdrawal_swp_first_12_months.map(w => `<tr><td>${esc(w.date)}</td><td class="n">${inr0(w.amount)}</td></tr>`).join('')}</table></div>`;
-    det += `<h3>Liquidity reserve</h3><p>${inr0(L.reserve_held)} is held in safe funds (needed: ${inr0(L.reserve_required)}) to cover the next ${L.covers_outflows_months} months of outflows. ${esc(L.replenishment_rule)}</p><h3>Costs</h3><p>${esc(r.costs.exit_load_note)}</p>
-      <h3>When to review</h3><ul>${r.review_triggers.map(t => `<li>${esc(t)}</li>`).join('')}</ul><h3>Why this plan</h3><p>${esc(r.rationale)}</p></div>`;
-  }
-  if (r.assumptions) det += `<details class="card"><summary>Assumptions and data dates</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(JSON.stringify({ assumptions: r.assumptions, data: r.data }, null, 2))}</pre></details>`;
-  if (r.audit?.rejection_reason_counts) det += `<details class="card"><summary>Why funds were excluded</summary>${kvh(r.audit.rejection_reason_counts).replace(/₹/g, '')}</details>`;
-  det += `<p><small>${esc(r.disclaimer)}</small></p>`;
-
-  const tabs = [['ov', 'Overview', ov], ...(A ? [['fn', 'Funds', funds]] : []), ...(F ? [['cf', 'Cash flow', cash]] : []), ['ask', 'Ask AI', ask], ['dt', 'Details', det]];
-  $('#resultView').innerHTML = `<div class="hero"><div><h1>${esc(title)}</h1><small>Recommendation ${esc(r.recommendation_id || '')} · fund data from ${esc(r.data?.snapshot_asof || '—')} · policy ${esc(r.policy.version)} (${esc(r.policy.status)})</small></div>
-    <div class="acts"><button class="btn sm" id="editbtn">← Edit my answers</button>${r.recommendation_id ? '<button class="btn sm" id="openrep">Open report</button><button class="btn sm" id="dlrep">Download</button>' : ''}</div></div>
-    <div class="tabs" role="tablist">${tabs.map(([id, t], i) => `<button role="tab" data-tab="${id}" aria-selected="${i === 0}">${t}</button>`).join('')}</div>
-    ${tabs.map(([id, , html], i) => `<div class="tabpane" data-pane="${id}"${i ? ' hidden' : ''}>${html}</div>`).join('')}`;
-  $$('#resultView [data-tab]').forEach(b => b.onclick = () => { $$('#resultView [data-tab]').forEach(x => x.setAttribute('aria-selected', x === b)); $$('#resultView .tabpane').forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab); if (b.dataset.tab === 'ask') $('#chatIn')?.focus() });
-  $('#editbtn').onclick = () => { $('#resultView').hidden = true; $('#formView').hidden = false; goTo(6) };
-  $('#openrep')?.addEventListener('click', () => report(false)); $('#dlrep')?.addEventListener('click', () => report(true));
-  loadAI(r); initChat(r);
+function approvalTab(r) {
+  const wf = r.workflow, who = role(), open = (r.gates || []).filter(g => !g.ok);
+  let h = `<div class="card"><h2>${esc(wf.label)}</h2><p>Prepare → qualified review → authorised client approval → execution record. Each step needs a different person for review and approval.</p>`;
+  h += (r.gates || []).map(g => `<div class="li"><span class="pill ${g.ok ? 'ok' : 'warn'}">${g.ok ? 'Met' : 'Open'}</span> ${esc(g.label)}</div>`).join('');
+  if (open.length) h += `<p><small>Open conditions block release in production. In this local demo they are recorded with the review.</small></p>`;
+  h += `</div><div id="actAlert"></div>`;
+  const mayAct = x => !who || who === x;
+  if (wf.state === 'awaiting_review') h += mayAct('reviewer') ? `<form class="card" id="actReview"><h2>Qualified review</h2>${Object.entries(DEF.review_checks).map(([k, v]) => `<label class="check"><input type="checkbox" data-check="${k}">${esc(v)}</label>`).join('')}
+      <label class="field">Review comment<textarea name="comment" maxlength="2000"></textarea></label>
+      <p><button class="btn primary" name="decision" value="approve">Approve for client</button> <button class="btn" name="decision" value="reject">Reject</button></p></form>` : roleHint('reviewer', 'Qualified reviewer');
+  if (wf.state === 'reviewed') h += mayAct('approver') ? `<form class="card" id="actApprove"><h2>Client approval</h2><p>${esc(r.disclosures.statement)}</p>
+      <label class="check"><input type="checkbox" name="ack">I have read the disclosures, costs, commissions and risks, and the company chooses to proceed.</label>
+      <label class="field">Authorised signatory name<input name="signatory_name" maxlength="120"></label><p><button class="btn primary">Record approval</button></p></form>` : roleHint('approver', 'Authorised signatory');
+  if (wf.state === 'client_approved') h += mayAct('preparer') || mayAct('approver') ? `<form class="card" id="actExec"><h2>Record the ARN-tagged transaction</h2><p>Place the transaction through your AMC or transaction platform, then record it here. This app places no orders.</p>
+      <div class="grid"><label class="field">ARN<input name="arn" value="${esc(r.distributor.arn)}"></label><label class="field">EUIN<input name="euin" value="${esc(r.distributor.euin)}"></label>
+      <label class="field">Transaction reference<input name="reference"></label><label class="field">Platform used<input name="platform"></label></div><p><button class="btn primary">Save record</button></p></form>` : roleHint('preparer', 'Preparer');
+  h += `<div class="card"><h2>Trail</h2>${wf.events.length ? `<div class="tablewrap"><table><tr><th>When (UTC)</th><th>Who</th><th>Action</th><th>Detail</th></tr>${wf.events.map(e => `<tr><td>${esc(e.at.slice(0, 16).replace('T', ' '))}</td><td>${esc(e.user)}<br><small>${esc(e.role)}</small></td><td>${esc(e.action)}</td><td><small>${esc(e.detail.comment || e.detail.signatory_name || e.detail.reference || '')}${e.detail.decision ? ' (' + esc(e.detail.decision) + ')' : ''}</small></td></tr>`).join('')}</table></div>` : '<p class="mute">No actions yet.</p>'}</div>`;
+  return h;
 }
-
-// ---------- AI layer (explanations and verified options; never changes engine numbers) ----------
-const CH = { extra_monthly_contribution: v => `save ${inr0(v)} more each month`, extra_lump_sum: v => `add ${inr0(v)} to the starting amount`,
-  reduce_monthly_need_pct: v => `cut the monthly withdrawal by ${v}%`, delay_goal_months: v => `move goal dates ${v} months later`, reduce_goal_pct: v => `reduce goal amounts by ${v}%` };
+const roleHint = (r, label) => `<div class="alert">Next step: ${label}. ${KEYS[r] ? `<button type="button" class="btn sm" data-switch="${r}">Switch to ${label.toLowerCase()} (local demo)</button>` : 'Sign in with that role’s key.'}</div>`;
+function detailsTab(r) {
+  const d = r.disclosures, sc = r.scoring;
+  let h = `<div class="card"><h2>Disclosures</h2><p>${esc(d.statement)}</p>${li([d.capacity, d.plan_type, d.commission_note, d.conflicts, ...d.risks, d.documents])}<p><b>${esc(d.market_risk)}</b></p></div>`;
+  if (sc) h += `<div class="card"><h2>Scoring method</h2><div class="tablewrap"><table><tr><th>Factor</th><th class="n">Weight</th><th>Basis</th></tr>${Object.entries(sc.weights).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${Math.round(v * 100)}%</td><td>${sc.not_scored.includes(k) ? '<span class="pill warn">No data: manual review</span>' : esc(sc.proxies[k] || 'data')}</td></tr>`).join('')}</table></div></div>`;
+  if (r.audit?.rejection_reason_counts) h += `<details class="card"><summary>Why schemes were excluded</summary><div class="kv">${Object.entries(r.audit.rejection_reason_counts).map(([k, v]) => `<div>${esc(k.replace(/_/g, ' '))}</div><div>${esc(v)}</div>`).join('')}</div></details>`;
+  if (r.review_triggers) h += `<div class="card"><h2>When to review</h2><p>Next review due ${esc(r.review_due)}.</p>${li(r.review_triggers)}</div>`;
+  return h + `<p><small>${esc(r.disclaimer)}</small></p>`;
+}
+function render(r, tab) {
+  const [cls, title] = STATUS[r.status] || ['warn', r.status], a = r.allocation, wf = r.workflow, canChat = ['shortlisted', 'no_solution', 'cash_shortfall'].includes(r.status);
+  const tabs = [['ov', 'Overview', overviewTab(r)], ...(a ? [['sc', 'Schemes', schemesTab(r)], ['ap', 'Review & approval', approvalTab(r)]] : []),
+    ...(wf.state === 'executed' || a ? [['mo', 'Monitoring', '<div class="card" id="monitor"><p>Checking against the latest fund data…</p></div>']] : []),
+    ...(canChat ? [['ask', 'Ask AI', `<div class="card" id="chatCard"><h2>Ask about this shortlist</h2><p>The assistant sees the figures and shortlist (not the company name or PAN), can look up exclusions and test “what if” changes with the rules engine. Nothing it tests is saved. Questions and answers are logged.</p>
+      <div class="chat" id="chatLog" aria-live="polite"></div><div class="chips" id="chatChips">${['Why these categories?', 'What is not covered by the scoring?', 'What if monthly net burn rises to ₹75,00,000?'].map(q => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+      <form class="chatform" id="chatForm"><input id="chatIn" maxlength="1000" placeholder="Type your question…" aria-label="Your question" autocomplete="off"><button class="btn primary" id="chatSend">Send</button></form></div>`]] : []),
+    ['dt', 'Disclosures', detailsTab(r)]];
+  const active = tabs.some(t => t[0] === tab) ? tab : 'ov';
+  $('#resultView').innerHTML = `<div class="hero"><div><h1>${esc(title)}</h1><small>${esc(r.company?.name || '')} · fund data ${esc(r.data?.snapshot_asof)} · policy ${esc(r.policy.version)} (${esc(r.policy.status)})</small><br><span class="pill ${wf.state === 'executed' ? 'ok' : 'warn'}">${esc(wf.label)}</span></div>
+    <div class="acts"><button class="btn sm" id="homebtn">← Home</button><button class="btn sm" id="openrep">Open report</button><button class="btn sm" id="dlrep">Download</button></div></div>
+    <ol class="sop">${sopHTML(wf.stages)}</ol>
+    <div class="tabs" role="tablist">${tabs.map(([id, t]) => `<button role="tab" data-tab="${id}" aria-selected="${id === active}">${t}</button>`).join('')}</div>
+    ${tabs.map(([id, , html]) => `<div class="tabpane" data-pane="${id}"${id === active ? '' : ' hidden'}>${html}</div>`).join('')}`;
+  $$('#resultView [data-tab]').forEach(b => b.onclick = () => { $$('#resultView [data-tab]').forEach(x => x.setAttribute('aria-selected', x === b)); $$('#resultView .tabpane').forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab);
+    if (b.dataset.tab === 'mo') loadMonitor(r) });
+  $('#homebtn').onclick = goHome; $('#openrep').onclick = () => report(false); $('#dlrep').onclick = () => report(true);
+  bindActions(r); loadAI(r); initChat(r); if (active === 'mo') loadMonitor(r);
+}
+function bindActions(r) {
+  const send = async (path, body) => {
+    const res = await api(`/recommendations/${r.recommendation_id}/${path}`, body);
+    if (!res.ok) { $('#actAlert').innerHTML = `<div class="alert bad">${esc(typeof res.json.detail === 'string' ? res.json.detail : 'Request failed')}</div>`; return }
+    showResult({ ...r, ...res.json, audit: res.json.audit || r.audit }, 'ap');
+  };
+  $('#actReview')?.addEventListener('submit', e => { e.preventDefault(); const f = e.target;
+    send('review', { decision: e.submitter.value, comment: f.comment.value, checks: Object.fromEntries($$('[data-check]', f).map(c => [c.dataset.check, c.checked])) }) });
+  $('#actApprove')?.addEventListener('submit', e => { e.preventDefault(); const f = e.target; send('approve', { disclosures_acknowledged: f.ack.checked, signatory_name: f.signatory_name.value }) });
+  $('#actExec')?.addEventListener('submit', e => { e.preventDefault(); send('execution', Object.fromEntries(new FormData(e.target))) });
+  $$('[data-switch]').forEach(b => b.onclick = async () => { setKey(KEYS[b.dataset.switch].key); $('#role').value = b.dataset.switch;
+    const g = await api('/recommendations/' + r.recommendation_id); if (g.ok) showResult(g.json, 'ap'); else goHome() });
+}
+async function loadMonitor(r) {
+  const box = $('#monitor'); if (!box || box.dataset.done) return; box.dataset.done = 1;
+  const res = await api(`/recommendations/${r.recommendation_id}/monitor`);
+  if (!res.ok) { box.innerHTML = '<p>Monitoring check failed.</p>'; return }
+  const m = res.json;
+  box.innerHTML = `<h2>Monitoring check</h2><p>Checked ${esc(m.checked_on)} against fund data dated ${esc(m.data_date)} (${esc(m.data_age_days)} days). Next suitability review: ${esc(m.review_due)}.</p>
+    ${r.workflow.state === 'executed' ? '' : '<div class="alert">No execution is recorded yet; this checks the draft shortlist.</div>'}
+    ${m.alerts.length ? `<div class="alert warn"><b>Alerts</b>${li(m.alerts)}</div>` : '<div class="alert ok">No changes found.</div>'}
+    ${m.schemes.map(s => `<div class="rec"><span>${esc(s.name)}</span><span class="pill ${s.changes.length ? 'warn' : 'ok'}">${s.changes.length ? esc(s.changes.join('; ')) : 'No change'}</span></div>`).join('')}`;
+}
 async function loadAI(r) {
   if (!$('#aiExplain')) return;
-  const H = { 'X-API-Key': $('#apikey').value.trim() };
-  const post = p => fetch(`/recommendations/${r.recommendation_id}/${p}`, { method: 'POST', headers: H }).then(x => x.ok ? x.json() : Promise.reject());
-  post('explain').then(e => {
-    const badge = e.source === 'ai' ? `<span class="pill ok">Written by local AI (${esc(e.model)}) · numbers verified</span>` : `<span class="pill warn">Standard summary</span> <small>${esc(e.note || '')}</small>`;
-    $('#aiExplain').innerHTML = `<h2>In plain language</h2><p>${esc(e.summary)}</p>${e.key_points?.length ? '<ul>' + e.key_points.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : ''}${e.watch_outs?.length ? '<h3>Keep in mind</h3><ul>' + e.watch_outs.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : ''}<p>${badge}</p>`;
-  }).catch(() => $('#aiExplain')?.remove());
-  if ($('#aiOptions')) post('options').then(o => {
-    lastOptions = o.options;
-    $('#aiOptions').innerHTML = `<h2>Ways to close the gap</h2>` + (o.options.length ? o.options.map((x, i) => `<div class="opt"><b>${esc(x.title)}</b> <span class="pill ok">verified to work</span><br><small>${esc(x.rationale)}</small><ul>${Object.entries(x.changes).map(([k, v]) => `<li>${esc(CH[k] ? CH[k](v) : k)}</li>`).join('')}</ul><small>Ending balance: base ${inr0(x.verified.base_ending_capital)}, adverse ${inr0(x.verified.adverse_ending_capital)}</small><div style="margin-top:10px"><button type="button" class="btn sm primary" data-apply="${i}">Apply to my answers</button></div></div>`).join('')
-      : '<p>No option found within the allowed changes. Try a larger change or a later goal date.</p>') + `<p><small>${esc(o.note || '')}${o.source === 'ai' ? ` Drafted by local AI (${esc(o.model)}).` : ''}</small></p>`;
-    $$('[data-apply]').forEach(b => b.onclick = () => applyOption(lastOptions[+b.dataset.apply].changes));
-  }).catch(() => $('#aiOptions')?.remove());
-}
-function applyOption(ch) {
-  const num = el => parseFloat(money(el) || '0') || 0, F = p => $(`[data-f="${p}"]`);
-  if (ch.extra_lump_sum) setMoney(F('lump_sum'), num(F('lump_sum')) + ch.extra_lump_sum);
-  if (ch.extra_monthly_contribution) {
-    const a = F('recurring.amount'); if (SEG.recurring !== 'yes' || !num(a)) { setSeg('recurring', 'yes'); F('recurring.frequency').value = 'monthly'; setMoney(a, 0) }
-    const step = { monthly: 1, quarterly: 3, yearly: 12 }[F('recurring.frequency').value] || 1; setMoney(a, num(a) + ch.extra_monthly_contribution * step);
-  }
-  if (ch.reduce_monthly_need_pct) { const n = F('monthly_need.amount'); setMoney(n, Math.round(num(n) * (1 - ch.reduce_monthly_need_pct / 100))) }
-  $$('#goals .row').forEach(row => {
-    const a = $('[data-g="target_amount"]', row), d = $('[data-g="target_date"]', row);
-    if (ch.delay_goal_months && d.value) { const [y, m] = d.value.split('-').map(Number); setDp(d.closest('.dp'), fixMonth(`${y}-${m + ch.delay_goal_months}-01`)) }
-    if (ch.reduce_goal_pct) setMoney(a, Math.round(num(a) * (1 - ch.reduce_goal_pct / 100)));
-  });
-  $('#resultView').hidden = true; $('#formView').hidden = false; goTo(6);
-  $('#formAlert').innerHTML = '<div class="alert ok">Changes applied to your answers. Check them below, then press “Get my recommendation” to re-run.</div>';
+  const res = await api(`/recommendations/${r.recommendation_id}/explain`, undefined, 'POST').catch(() => null), box = $('#aiExplain');
+  if (!box) return; if (!res?.ok) return box.remove();
+  const e = res.json, badge = e.source === 'ai' ? `<span class="pill ok">Written by local AI (${esc(e.model)}) · numbers checked</span>` : `<span class="pill warn">Standard summary</span> <small>${esc(e.note || '')}</small>`;
+  box.innerHTML = `<h2>In plain language</h2><p>${esc(e.summary)}</p>${e.key_points?.length ? li(e.key_points) : ''}${e.watch_outs?.length ? '<h3>Keep in mind</h3>' + li(e.watch_outs) : ''}<p>${badge}</p>`;
 }
 async function report(download) {
-  const r = await fetch(`/recommendations/${lastId}/report?download=${download}`, { headers: { 'X-API-Key': $('#apikey').value.trim() } });
+  const r = await fetch(`/recommendations/${lastId}/report?download=${download}`, { headers: { 'X-API-Key': key() } });
   const url = URL.createObjectURL(await r.blob());
   if (download) { const a = document.createElement('a'); a.href = url; a.download = lastId + '.html'; a.click() } else window.open(url, '_blank');
 }
 
-// ---------- chat agent (local model with tools; answers' numbers are verified server-side) ----------
+// ---------- chat (local model with tools; numbers and claims are checked server-side) ----------
 function initChat(r) {
   if (!$('#chatCard')) return;
   const log = $('#chatLog'), input = $('#chatIn'), send = $('#chatSend'), hist = [];
-  const add = (cls, text) => { const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text; log.appendChild(d); log.scrollTop = log.scrollHeight; return d };
-  const TOOLNAME = { get_plan_details: 'Read plan', get_scheme: 'Looked up fund', why_excluded: 'Checked eligibility', what_if: 'Ran what-if' };
+  const add = (cls, t) => { const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = t; log.appendChild(d); log.scrollTop = log.scrollHeight; return d };
+  const TOOL = { get_details: 'Read shortlist', get_scheme: 'Looked up scheme', why_excluded: 'Checked eligibility', what_if: 'Ran what-if' };
   async function ask(q) {
     q = q.trim(); if (!q) return;
     add('user', q); input.value = ''; send.disabled = input.disabled = true; $('#chatChips')?.remove();
     const wait = add('bot', 'Thinking… (the first answer can take up to a minute while the model loads)');
     try {
-      const res = await fetch(`/recommendations/${r.recommendation_id}/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-Key': $('#apikey').value.trim() }, body: JSON.stringify({ message: q, history: hist.slice(-10) }) });
-      const o = await res.json().catch(() => ({})); wait.remove();
+      const res = await api(`/recommendations/${r.recommendation_id}/chat`, { message: q, history: hist.slice(-10) }), o = res.json; wait.remove();
       if (!res.ok) { add('bot warn', o.detail || 'Something went wrong.'); return }
-      if (o.steps?.length) { const st = document.createElement('div'); st.className = 'steps'; st.innerHTML = o.steps.map(s => `<span class="pill brand" title="${esc(JSON.stringify(s.args))}">${esc(TOOLNAME[s.tool] || s.tool)}</span>`).join(''); log.appendChild(st) }
-      add(o.source === 'ai' ? 'bot' : 'bot warn', o.reply);
-      hist.push({ role: 'user', content: q }, { role: 'assistant', content: o.reply });
+      if (o.steps?.length) { const st = document.createElement('div'); st.className = 'steps'; st.innerHTML = o.steps.map(s => `<span class="pill brand">${esc(TOOL[s.tool] || s.tool)}</span>`).join(''); log.appendChild(st) }
+      add(o.source === 'ai' ? 'bot' : 'bot warn', o.reply); hist.push({ role: 'user', content: q }, { role: 'assistant', content: o.reply });
     } catch (e) { wait.remove(); add('bot warn', 'Could not reach the server.') }
     finally { send.disabled = input.disabled = false; input.focus() }
   }
@@ -603,86 +536,63 @@ function initChat(r) {
 }
 
 // ---------- example ----------
+const inDays = n => { const d = new Date(Date.now() + n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` };
 function setF(path, v) { const el = $(`[data-f="${path}"]`); if (!el) return; if (el.hasAttribute('data-money')) setMoney(el, v); else el.value = v }
 $('#example').onclick = () => {
   clearErrors();
-  Object.entries({ lump_sum: '5000000', 'recurring.amount': '25000', 'recurring.frequency': 'monthly', 'recurring.start_date': monthAhead(1),
-    'monthly_need.amount': '30000', 'monthly_need.start_date': monthAhead(2), 'monthly_need.duration_months': '120', 'monthly_need.inflation_linked': 'true', 'monthly_need.other_income': '5000',
-    'suitability.age': '40', 'suitability.horizon_years': '10', 'suitability.loss_capacity': 'medium', 'suitability.income_stability': 'medium', 'suitability.dependants': '2',
-    'suitability.liabilities_monthly': '20000', 'suitability.emergency_reserve': '300000', 'suitability.near_term_liquidity': '100000', residence: 'India' }).forEach(([k, v]) => setF(k, v));
-  $('#goals').innerHTML = ''; goalRow({ name: 'Child’s education', target_amount: '2000000', target_date: monthAhead(0, 10), priority: 'high', amount_basis: 'todays_money' });
-  ['recurring', 'need'].forEach(n => setSeg(n, 'yes')); setSeg('goals', 'add'); ['preserve', 'excl'].forEach(n => setSeg(n, 'none')); setSeg('holds', 'none');
-  $$('[data-qs]').forEach(s => s.value = '3');
+  Object.entries({ 'company.name': 'Example Labs Private Limited', 'company.pan': 'AAAAA0000A', 'company.entity_type': 'private_limited',
+    'treasury.cash_balance': '100000000', 'treasury.monthly_opex': '8000000', 'treasury.monthly_net_burn': '5000000', 'treasury.min_cash_buffer': '10000000',
+    'investment.horizon_months': '18', 'investment.risk_appetite': 'conservative', 'investment.max_nav_decline_pct': '1', 'investment.credit_preference': 'as_per_policy', 'investment.redemption_need': 'next_day' }).forEach(([k, v]) => setF(k, v));
+  $$('[data-onb]').forEach(c => c.checked = true); $$('[data-cat]').forEach(c => c.checked = !c.dataset.cat.includes('hybrid'));
+  $('#pays').innerHTML = ''; payRow({ kind: 'statutory', name: 'Advance tax', amount: 4000000, due_date: inDays(100) }); setSeg('commitments', 'add'); setSeg('fundraising', 'none');
 };
 
-// ---------- Ask Agent: conversational intake, then plan, summary and report ----------
+// ---------- Ask Agent ----------
 const AG = { state: null, started: false, busy: false, mode: 'intake', rec: null, hist: [] };
-const agKey = () => ({ 'Content-Type': 'application/json', 'X-API-Key': $('#apikey').value.trim() });
-function agBubble(cls, text) { const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text; $('#agLog').appendChild(d); $('#agLog').scrollTop = $('#agLog').scrollHeight; return d }
+function agBubble(cls, t) { const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = t; $('#agLog').appendChild(d); $('#agLog').scrollTop = $('#agLog').scrollHeight; return d }
 function agRich(html) { const d = document.createElement('div'); d.className = 'msg bot rich'; d.innerHTML = html; $('#agLog').appendChild(d); $('#agLog').scrollTop = $('#agLog').scrollHeight; return d }
 function agChips(list) { $('#agChips').innerHTML = (list || []).map(q => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join(''); $$('#agChips [data-q]').forEach(b => b.onclick = () => agSend(b.dataset.q)) }
 function agBusy(on) { AG.busy = on; ['#agIn', '#agSend', '#agBack'].forEach(s => $(s).disabled = on); if (!on) $('#agIn').focus() }
 function openAgent() { $('#agent').hidden = false; if (!AG.started) { AG.started = true; agTurn(null, 'start') } else $('#agIn').focus() }
 function resetAgent() { AG.state = null; AG.mode = 'intake'; AG.rec = null; AG.hist = []; $('#agLog').innerHTML = ''; agChips([]); $('#agIn').placeholder = 'Type your answer…'; $('#agBack').hidden = false; agTurn(null, 'restart') }
-
 async function agTurn(message, action) {
   agBusy(true); const wait = agBubble('bot', ''); wait.classList.add('dots');
   try {
-    const res = await fetch('/intake/turn', { method: 'POST', headers: agKey(), body: JSON.stringify({ state: AG.state, message, action }) });
-    wait.remove();
-    if (res.status === 401) { agBubble('bot warn', 'The access key is missing or invalid. Enter it under “Access key” at the top of the page.'); $('#keybox').open = true; return }
-    const o = await res.json(); AG.state = o.state;
-    o.messages.forEach(m => agBubble('bot', m));
-    $('#agProg').textContent = o.answered ? `${o.answered} answered` : '';
-    $('#agBack').disabled = !o.can_back; agChips(o.quick);
+    const res = await api('/intake/turn', { state: AG.state, message, action }); wait.remove();
+    if (!res.ok) { agBubble('bot warn', res.status === 401 ? 'The access key is missing or invalid.' : 'Something went wrong.'); return }
+    const o = res.json; AG.state = o.state; o.messages.forEach(m => agBubble('bot', m));
+    $('#agProg').textContent = o.answered ? `${o.answered} answered` : ''; agChips(o.quick);
     if (o.done) { agChips([]); await agFinish(o.payload) }
   } catch (e) { wait.remove(); agBubble('bot warn', 'Could not reach the server.') }
   finally { agBusy(false) }
 }
-async function agSend(text) {
-  text = (text ?? $('#agIn').value).trim(); if (!text || AG.busy) return;
-  $('#agIn').value = ''; agBubble('user', text); agChips([]);
-  if (AG.mode === 'qa') return agAsk(text);
-  agTurn(text, null);
-}
-async function agAsk(q) {   // after the plan exists: the same agent that powers the Ask AI tab
+async function agSend(t) {
+  t = (t ?? $('#agIn').value).trim(); if (!t || AG.busy) return;
+  $('#agIn').value = ''; agBubble('user', t); agChips([]);
+  if (AG.mode !== 'qa') return agTurn(t, null);
   agBusy(true); const wait = agBubble('bot', ''); wait.classList.add('dots');
   try {
-    const res = await fetch(`/recommendations/${AG.rec.recommendation_id}/chat`, { method: 'POST', headers: agKey(), body: JSON.stringify({ message: q, history: AG.hist.slice(-10) }) });
-    const o = await res.json().catch(() => ({})); wait.remove();
+    const res = await api(`/recommendations/${AG.rec.recommendation_id}/chat`, { message: t, history: AG.hist.slice(-10) }), o = res.json; wait.remove();
     if (!res.ok) { agBubble('bot warn', o.detail || 'Something went wrong.'); return }
-    agBubble(o.source === 'ai' ? 'bot' : 'bot warn', o.reply); AG.hist.push({ role: 'user', content: q }, { role: 'assistant', content: o.reply });
+    agBubble(o.source === 'ai' ? 'bot' : 'bot warn', o.reply); AG.hist.push({ role: 'user', content: t }, { role: 'assistant', content: o.reply });
   } catch (e) { wait.remove(); agBubble('bot warn', 'Could not reach the server.') } finally { agBusy(false) }
 }
 async function agFinish(payload) {
-  const wait = agBubble('bot', 'Working out your plan. This takes about 15 to 30 seconds'); wait.classList.add('dots'); agBusy(true);
+  const wait = agBubble('bot', 'Preparing the shortlist. This takes about 15 to 30 seconds'); wait.classList.add('dots'); agBusy(true);
   try {
-    const asof = new URLSearchParams(location.search).get('asof');
-    const res = await fetch('/recommendations' + (asof ? '?asof=' + encodeURIComponent(asof) : ''), { method: 'POST', headers: agKey(), body: JSON.stringify(payload) });
-    const j = await res.json(); wait.remove();
-    if (res.status === 422) { agRich(`<b>I couldn't build a plan from those answers.</b><ul>${(j.errors || []).map(e => `<li><b>${esc(e.field)}</b>: ${esc(e.message)}</li>`).join('')}</ul><p>Type “back” to change your last answers, or “restart” to begin again.</p>`); return }
+    const res = await api('/recommendations' + asofQ(), payload), j = res.json; wait.remove();
+    if (res.status === 422) { agRich(`<b>I couldn't prepare a shortlist from those answers.</b>${li((j.errors || []).map(e => `${e.field}: ${e.message}`))}<p>Type “back” or “restart”.</p>`); return }
     if (!res.ok) { agBubble('bot warn', j.detail || 'Request failed.'); return }
     lastId = j.recommendation_id; AG.rec = j; AG.hist = []; AG.mode = 'qa';
-    const [cls, title, sub] = STATUS[j.status] || ['warn', j.status, ''], P = j.profile, A = j.allocation, F = j.feasibility;
-    let h = `<h4>${esc(title)}</h4><p>${esc(sub)}</p>`;
-    if (P) h += `<ul><li>Amount to invest: <b>${inr0(P.capital.investable_capital)}</b></li>${P.risk ? `<li>Risk profile: <b>${esc(P.risk.effective_name)}</b> (level ${P.risk.effective_level} of 5)</li>` : ''}${F ? `<li>Expected balance at the end: <b>${inr0(F.base.ending_capital)}</b> (adverse case ${inr0(F.adverse.ending_capital)})</li>` : ''}${j.costs ? `<li>Yearly fund cost: <b>${esc(j.costs.weighted_expense_ratio_pct)}%</b></li>` : ''}</ul>`;
-    if (A) h += `<h4>Suggested mix</h4><ul>${A.categories.map(c => `<li>${esc(c.label)}: <b>${pct1(c.weight)}</b> (${inr0(c.amount)})</li>`).join('')}</ul><p><small>Spread across ${A.schemes.length} funds.</small></p>`;
-    const warns = (j.messages || []).filter(m => /DRAFT|fallback|Universe|diversification|NOT modelled|days old|unavailable/i.test(m));
-    if (warns.length) h += `<h4>Things to know</h4><ul>${warns.map(m => `<li>${esc(m)}</li>`).join('')}</ul>`;
-    const box = agRich(h + '<div id="agExplain"><small class="dots">Writing your summary</small></div><div id="agOpts"></div>');
-    const post = p => fetch(`/recommendations/${j.recommendation_id}/${p}`, { method: 'POST', headers: agKey() }).then(x => x.ok ? x.json() : Promise.reject());
-    if (['feasible', 'infeasible', 'no_solution'].includes(j.status)) {
-      try { const e = await post('explain');
-        $('#agExplain', box).innerHTML = `<h4>Summary</h4><p>${esc(e.summary)}</p>${e.key_points?.length ? '<ul>' + e.key_points.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : ''}${e.watch_outs?.length ? '<h4>Keep in mind</h4><ul>' + e.watch_outs.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : ''}` } catch { $('#agExplain', box).remove() }
-      if (j.status === 'infeasible') { try { const o = await post('options');
-        $('#agOpts', box).innerHTML = `<h4>Ways to close the gap</h4>` + (o.options.length ? o.options.map(x => `<p><b>${esc(x.title)}</b><br><small>${esc(x.rationale)}</small></p><ul>${Object.entries(x.changes).map(([k, v]) => `<li>${esc(CH[k] ? CH[k](v) : k)}</li>`).join('')}</ul>`).join('') : '<p>No single change closes it; try a larger one or a later goal date.</p>') } catch { $('#agOpts', box).remove() } }
-    } else { $('#agExplain', box)?.remove() }
-    box.insertAdjacentHTML('beforeend', `<div class="btns"><button type="button" class="btn primary sm" id="agDl">⬇ Download report</button><button type="button" class="btn sm" id="agOpen">Open report</button><button type="button" class="btn sm" id="agFull">See full results</button></div><p><small>You can keep asking me about this plan below.</small></p>`);
-    $('#agDl', box).onclick = () => report(true); $('#agOpen', box).onclick = () => report(false);
+    const a = j.allocation;
+    let h = `<h4>${esc((STATUS[j.status] || ['', j.status])[1])}</h4><p><span class="pill warn">${esc(j.workflow.label)}</span></p>`;
+    if (a) h += `<ul><li>For mutual funds: <b>${inr0(a.total_amount)}</b></li><li>Stays in the bank: <b>${inr0(j.bank_amount)}</b></li></ul><h4>Category mix</h4>${li(a.categories.map(c => `${c.label}: ${pct1(c.weight)} (${inr0(c.amount)})`))}<h4>Shortlisted regular plans</h4>${li(a.schemes.map(s => `${s.name}: ${inr0(s.amount)}`))}`;
+    const notes = [...(j.alerts || []), ...(j.messages || [])]; if (notes.length) h += `<h4>Things to know</h4>${li(notes)}`;
+    const box = agRich(h + `<div class="btns"><button type="button" class="btn primary sm" id="agDl">⬇ Download report</button><button type="button" class="btn sm" id="agOpen">Open report</button><button type="button" class="btn sm" id="agFull">See full results</button></div><p><small>${esc(j.disclosures.statement)}</small></p>`);
+    $('#agDl', box).onclick = () => { lastId = j.recommendation_id; report(true) }; $('#agOpen', box).onclick = () => { lastId = j.recommendation_id; report(false) };
     $('#agFull', box).onclick = () => { $('#agent').hidden = true; showResult(j) };
-    $('#agLog').scrollTop = $('#agLog').scrollHeight;
-    $('#agIn').placeholder = 'Ask a question about your plan…'; $('#agBack').hidden = true; $('#agProg').textContent = 'plan ready';
-    agChips(j.status === 'infeasible' ? ['Why is there a funding gap?', 'What is the smallest change that fixes it?'] : ['Why this mix of funds?', 'What happens in the adverse scenario?', 'What if I add ₹5,00,000 to the lump sum?']);
+    $('#agIn').placeholder = 'Ask a question about the shortlist…'; $('#agBack').hidden = true; $('#agProg').textContent = 'shortlist ready';
+    agChips(['Why these categories?', 'What is not covered by the scoring?']); loadRecords();
   } catch (e) { wait.remove(); agBubble('bot warn', 'Could not reach the server.') } finally { agBusy(false) }
 }
 $('#askAgent').onclick = openAgent; $('#agClose').onclick = () => { $('#agent').hidden = true };
@@ -690,23 +600,26 @@ $('#agForm').onsubmit = e => { e.preventDefault(); agSend() }; $('#agBack').oncl
 $('#agRestart').onclick = () => { if (!AG.busy) resetAgent() };
 
 // ---------- boot ----------
-$$('select[data-months]').forEach(s => fillMonthSelect(s, +s.dataset.months));
-$$('[data-dp]').forEach(s => { s.innerHTML = dpHTML(`data-f="${s.dataset.dp}"`); });
+function setKey(k) { $('#apikey').value = k; store.set('k', k); $('#agent').hidden = true }
+$('#role').onchange = e => { setKey(KEYS[e.target.value].key); goHome() };
+$('#apikey').onchange = () => { store.set('k', key()); goHome() };
+$('#sopHome').innerHTML = sopHTML(STAGE_NAMES.map((label, i) => ({ label, status: i === 0 ? 'current' : 'todo' })));
 goTo(0, false);
 (async () => {
-  const k = store.get('k'); if (k) $('#apikey').value = k;
-  try { const c = await (await fetch('/ui-config')).json();   // local dev only: server returns the key to localhost
-        if (c.api_key) { devMode = true; if (!$('#apikey').value) $('#apikey').value = c.api_key } } catch {}
-  const d = await (await fetch('/planning-defaults')).json();
-  QUESTIONS = d.questionnaire.questions; $('#qver').textContent = '';
-  $('#qs').innerHTML = QUESTIONS.map((q, n) => `<label class="field" style="grid-column:1/-1">${n + 1}. ${esc(q.text)}<select data-qs="${q.id}"><option value="">Select…</option>${(ANSWERS[q.id] || ['1 (most cautious)', '2', '3', '4', '5 (most aggressive)']).map((t, i) => `<option value="${i + 1}">${esc(t)}</option>`).join('')}</select></label>`).join('');
-  if (d.policy_status !== 'approved') { const t = $('#policyTag'); t.hidden = false; t.textContent = 'Draft policy'; t.title = `Policy ${d.policy_version}: assumptions and limits are placeholders pending approval. Not for customer use.` }
-  const sc = d.scenarios, b = Object.keys(sc.base.returns);
-  $('#defaults').innerHTML = `<div class="tablewrap"><table><tr><th>Assumption (per year, before costs)</th><th class="n">Base</th><th class="n">Adverse</th></tr>
-    <tr><td>Inflation</td><td class="n">${pct(sc.base.inflation)}</td><td class="n">${pct(sc.adverse.inflation)}</td></tr>
-    ${b.map(x => `<tr><td>${esc(x.replace(/_/g, ' '))} return</td><td class="n">${pct(sc.base.returns[x])}</td><td class="n">${pct(sc.adverse.returns[x])}</td></tr>`).join('')}</table></div>
-    <p><small>Tax: equity-oriented funds ${pct(d.tax.equity_rate)}, others ${pct(d.tax.default_slab_rate)} unless you choose a slab. The safety reserve covers ${d.reserve.months} months of outflows. At most ${pct(d.limits.max_fund_weight)} goes in one fund and ${pct(d.limits.max_amc_weight)} with one fund house. Fund data older than ${d.freshness.max_snapshot_age_days} days triggers a warning.</small></p>`;
-  if (devMode) $('#example').click();   // local dev: start with the sample answers loaded (the two confirmations stay manual)
+  const saved = store.get('k'); if (saved) $('#apikey').value = saved;
+  try { KEYS = (await (await fetch('/ui-config')).json()).keys || {} } catch {}      // local dev only
+  if (Object.keys(KEYS).length) {
+    const sel = $('#role'), names = { preparer: 'Preparer', reviewer: 'Reviewer', approver: 'Signatory' };
+    sel.innerHTML = Object.keys(KEYS).map(k => `<option value="${k}">${names[k] || k}</option>`).join(''); sel.hidden = false; $('#keybox').hidden = true;
+    const now = role() || (KEYS.preparer ? 'preparer' : Object.keys(KEYS)[0]); sel.value = now; setKey(KEYS[now].key);
+  }
+  DEF = await (await fetch('/planning-defaults')).json();
+  $('#onboarding').innerHTML = Object.entries(DEF.onboarding).map(([k, v]) => `<label class="check"><input type="checkbox" data-onb="${k}">${esc(v)}</label>`).join('');
+  $('#cats').innerHTML = Object.entries(DEF.categories).map(([k, v]) => `<label class="check"><input type="checkbox" data-cat="${k}">${esc(v)}</label>`).join('');
+  $('#statement').textContent = DEF.statement; $('#statementForm').textContent = DEF.statement;
+  if (DEF.policy_status !== 'approved') { const t = $('#policyTag'); t.hidden = false; t.textContent = 'Draft policy'; t.title = `Policy ${DEF.policy_version} is a proposal pending compliance approval.` }
+  applyRole();
+  if (KEYS.preparer) $('#example').click();   // local dev: sample answers loaded; the two confirmations stay manual
 })();
 </script>
 </body>
